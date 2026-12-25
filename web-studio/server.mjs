@@ -119,13 +119,32 @@ function saveTurnSnapshot(rootDir, snapMap) {
 
 function readDraftBriefAndPlan(rootDir) {
   if (!rootDir) return null;
+  // v0.7.0 format: craft.json
   const craftFile = path.join(rootDir, "craft.json");
-  if (!fs.existsSync(craftFile)) return null;
-  const data = parseJsonSafe(fs.readFileSync(craftFile, "utf8"));
-  if (!data) return null;
+  if (fs.existsSync(craftFile)) {
+    const data = parseJsonSafe(fs.readFileSync(craftFile, "utf8"));
+    if (data) {
+      return {
+        brief: data.brief || null,
+        plan: Array.isArray(data.plan) ? data.plan : [],
+      };
+    }
+  }
+  // v0.8.0 format: investigation.cany/brief.md, plan.md, state.json
+  const invDir = path.join(rootDir, "investigation.cany");
+  if (!fs.existsSync(invDir)) return null;
+  const briefPath = path.join(invDir, "brief.md");
+  const planPath = path.join(invDir, "plan.md");
+  const statePath = path.join(invDir, "state.json");
+  const briefText = fs.existsSync(briefPath) ? fs.readFileSync(briefPath, "utf8").trim() : "";
+  const planText = fs.existsSync(planPath) ? fs.readFileSync(planPath, "utf8").trim() : "";
+  const stateData = fs.existsSync(statePath) ? parseJsonSafe(fs.readFileSync(statePath, "utf8")) : null;
+  if (!briefText && !planText && !stateData) return null;
   return {
-    brief: data.brief || null,
-    plan: Array.isArray(data.plan) ? data.plan : [],
+    brief: stateData?.brief || (briefText ? { rawText: briefText } : null),
+    plan: Array.isArray(stateData?.plan) ? stateData.plan : [],
+    briefText,
+    planText,
   };
 }
 
@@ -158,8 +177,8 @@ function serializeBgTask(t) {
 
 function captureProjectSnapshot(rootDir) {
   const snap = new Map();
-  const skipDirs = new Set(["node_modules", ".git", "target", "dist", "build", ".next", "inbox", ".iegravity-snapshots"]);
-  const skipFiles = new Set(["craft.json", "feed.json", "transcript.json", "usage.json", "build-progress.json"]);
+  const skipDirs = new Set(["node_modules", ".git", "target", "dist", "build", ".next", "inbox", ".iegravity-snapshots", "investigation.cany", "capture"]);
+  const skipFiles = new Set(["craft.json", "feed.json", "transcript.json", "usage.json", "build-progress.json", "project.toml", "brief.md", "plan.md", "findings.md", "handoff.md", "hypotheses.md", "state.json"]);
   const textExts = new Set([".html", ".htm", ".css", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".json", ".md", ".txt", ".py", ".rs", ".toml", ".yaml", ".yml", ".svg"]);
   function walk(dir) {
     let entries = [];
@@ -1550,7 +1569,10 @@ async function handleApi(req, res, url) {
       }
     }
 
-    const enrichedRequest = finalRequestText + (skillCtx ? `\n\n${skillCtx}` : "");
+    const staticHint = effectiveBuildWith === "Plain HTML and CSS"
+      ? "\n[Note: Build as a static HTML/CSS/JS site with app/index.html as the entry point (no custom server binary required).]"
+      : "";
+    const enrichedRequest = finalRequestText + staticHint + (skillCtx ? `\n\n${skillCtx}` : "");
     let effectiveBuildWith = buildWith && buildWith !== "auto" ? String(buildWith) : "";
     if (!effectiveBuildWith) {
       const reqLow = finalRequestText.toLowerCase();
@@ -1587,8 +1609,12 @@ async function handleApi(req, res, url) {
         }
       }
     }, 1100);
+    let buildSucceededSeen = false;
+    let noProgramNoteSeen = false;
     child.stdout.on("data", (chunk) => {
       const txt = chunk.toString("utf8");
+      if (/Build succeeded\./i.test(txt)) buildSucceededSeen = true;
+      if (/no built program to start yet/i.test(txt)) noProgramNoteSeen = true;
       const m = txt.match(/Project:\s*(.+)/);
       if (m && m[1]) detectedProjectDir = m[1].trim();
       send("log", { stream: "stdout", text: txt });
@@ -1597,9 +1623,19 @@ async function handleApi(req, res, url) {
     child.on("close", (code) => {
       clearInterval(draftTimer);
       activeJobs.delete(jobId);
+      let effectiveCode = code;
       if (detectedProjectDir && fs.existsSync(detectedProjectDir)) {
         const finalDraft = readDraftBriefAndPlan(detectedProjectDir);
         if (finalDraft) send("draft", finalDraft);
+        const hasIndexHtml = [
+          path.join(detectedProjectDir, "app", "index.html"),
+          path.join(detectedProjectDir, "app", "dist", "index.html"),
+          path.join(detectedProjectDir, "app", "src", "index.html"),
+        ].some((p) => fs.existsSync(p));
+        if (code !== 0 && buildSucceededSeen && noProgramNoteSeen && hasIndexHtml) {
+          effectiveCode = 0;
+          send("log", { stream: "stdout", text: "\n[Ready] Ready: static site built and previewable.\n" });
+        }
         try {
           const postSnapshot = captureProjectSnapshot(detectedProjectDir);
           const diffSummary = buildDiffSummary(detectedProjectDir, preSnapshot, postSnapshot);
@@ -1608,7 +1644,7 @@ async function handleApi(req, res, url) {
           }
         } catch {}
       }
-      send("done", { code, jobId, snapshotId });
+      send("done", { code: effectiveCode, jobId, snapshotId });
       res.end();
     });
     req.on("close", () => {

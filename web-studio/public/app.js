@@ -3320,11 +3320,19 @@ function renderBuildLogInto(container, rawText, opts = {}) {
           let detailText = b.info.raw;
           const draft = opts.draft;
           if (draft) {
-            if (b.info.title === "Core brief write" && draft.brief) {
-              const bf = draft.brief;
-              detailText = `Purpose: ${bf.purpose || "—"}\nDone when: ${bf.done_when || "—"}\nTargets: ${(bf.targets || []).join(", ") || "—"}`;
-            } else if ((b.info.title === "Core plan update" || b.info.title === "Build checklist") && Array.isArray(draft.plan) && draft.plan.length > 0) {
-              detailText = draft.plan.map((p) => `[${p.status || "todo"}] ${p.title}${p.why ? ` — ${p.why}` : ""}`).join("\n");
+            if (b.info.title === "Core brief write") {
+              if (draft.briefText) {
+                detailText = draft.briefText;
+              } else if (draft.brief) {
+                const bf = draft.brief;
+                detailText = `Purpose: ${bf.purpose || "—"}\nDone when: ${bf.done_when || "—"}\nTargets: ${(bf.targets || []).join(", ") || "—"}`;
+              }
+            } else if (b.info.title === "Core plan update" || b.info.title === "Build checklist") {
+              if (Array.isArray(draft.plan) && draft.plan.length > 0) {
+                detailText = draft.plan.map((p) => `[${p.status || "todo"}] ${p.title}${p.why ? ` — ${p.why}` : ""}`).join("\n");
+              } else if (draft.planText) {
+                detailText = draft.planText;
+              }
             }
           }
           return `
