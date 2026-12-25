@@ -1550,7 +1550,16 @@ async function handleApi(req, res, url) {
       }
     }
 
-    const enrichedRequest = skillCtx + finalRequestText;
+    const enrichedRequest = finalRequestText + (skillCtx ? `\n\n${skillCtx}` : "");
+    let effectiveBuildWith = buildWith && buildWith !== "auto" ? String(buildWith) : "";
+    if (!effectiveBuildWith) {
+      const reqLow = finalRequestText.toLowerCase();
+      if (/\b(website|landing\s*page|web\s*app|webpage|html|css|portfolio|store|shop|blog|dashboard|site)\b/i.test(reqLow) && !/\b(unity|unreal|godot|stride|o3de)\b/i.test(reqLow)) {
+        effectiveBuildWith = "html";
+      } else if (/\b(game|snake|tetris|chess|platformer|shooter)\b/i.test(reqLow) && !/\b(unity|unreal)\b/i.test(reqLow)) {
+        effectiveBuildWith = /\bgodot\b/i.test(reqLow) ? "godot" : "html";
+      }
+    }
     const args = [
       ...buildGlobalFlags({ mode, allowRun }),
       "rebuild",
@@ -1559,7 +1568,7 @@ async function handleApi(req, res, url) {
       "--unattended",
     ];
     if (backend) args.push("--backend", String(backend));
-    if (buildWith && buildWith !== "auto") args.push("--build-with", String(buildWith));
+    if (effectiveBuildWith) args.push("--build-with", effectiveBuildWith);
     if (rounds !== undefined && rounds !== null) args.push("--rounds", String(rounds));
     if (projectFolder) args.push("--project-folder", String(projectFolder));
 
