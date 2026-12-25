@@ -1555,9 +1555,9 @@ async function handleApi(req, res, url) {
     if (!effectiveBuildWith) {
       const reqLow = finalRequestText.toLowerCase();
       if (/\b(website|landing\s*page|web\s*app|webpage|html|css|portfolio|store|shop|blog|dashboard|site)\b/i.test(reqLow) && !/\b(unity|unreal|godot|stride|o3de)\b/i.test(reqLow)) {
-        effectiveBuildWith = "html";
+        effectiveBuildWith = "Plain HTML and CSS";
       } else if (/\b(game|snake|tetris|chess|platformer|shooter)\b/i.test(reqLow) && !/\b(unity|unreal)\b/i.test(reqLow)) {
-        effectiveBuildWith = /\bgodot\b/i.test(reqLow) ? "godot" : "html";
+        effectiveBuildWith = /\bgodot\b/i.test(reqLow) ? "godot" : "Phaser";
       }
     }
     const args = [
