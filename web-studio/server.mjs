@@ -27,8 +27,10 @@ if (DATA_DIR) {
 
 function getCliEnv() {
   if (!DATA_DIR) return process.env;
+  const venvBin = path.join(DATA_DIR, "venv", "bin");
   return {
     ...process.env,
+    PATH: `${venvBin}${path.delimiter}${process.env.PATH || ""}`,
     HOME: DATA_DIR,
     XDG_CONFIG_HOME: path.join(DATA_DIR, "config"),
     XDG_DATA_HOME: path.join(DATA_DIR, "local-share"),
@@ -729,8 +731,18 @@ async function handleApi(req, res, url) {
         args = ["-lc", `[ -d "${o3deDir}" ] || git clone --depth 1 https://github.com/o3de/o3de.git "${o3deDir}"`];
       }
     } else if (pipPackages[engine]) {
-      cmd = process.platform === "win32" ? "python" : "python3";
-      args = ["-m", "pip", "install", "--upgrade", pipPackages[engine]];
+      if (process.platform === "win32") {
+        cmd = "python";
+        args = ["-m", "pip", "install", "--upgrade", pipPackages[engine]];
+      } else {
+        const venvDir = DATA_DIR ? path.join(DATA_DIR, "venv") : path.join(os.homedir(), ".iegravity", "venv");
+        cmd = "bash";
+        args = ["-lc", `([ -x "${venvDir}/bin/pip" ] || python3 -m venv "${venvDir}") && "${venvDir}/bin/pip" install --upgrade ${pipPackages[engine]}`];
+      }
+    } else if (process.platform !== "win32" && ["tshark", "gdb", "objdump", "lldb"].includes(engine)) {
+      const aptMap = { tshark: "tshark", gdb: "gdb", objdump: "binutils", lldb: "lldb" };
+      cmd = "bash";
+      args = ["-lc", `DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ${aptMap[engine]}`];
     }
 
     const child = spawn(cmd, args, {
