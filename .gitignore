@@ -1,0 +1,5 @@
+**/node_modules/
+craft-anything-main/target/
+craft-anything-main/apps/craft-anything-web/dist/
+*.log
+.DS_Store

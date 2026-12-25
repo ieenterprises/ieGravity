@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: iegravity
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: standard
+    healthCheckPath: /api/health
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATA_DIR
+        value: /data
+      - key: CLI_PATH
+        value: /usr/local/bin/craft-anything-cli
+    disk:
+      name: iegravity-data
+      mountPath: /data
+      sizeGB: 10

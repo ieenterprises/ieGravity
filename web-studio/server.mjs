@@ -1,0 +1,1586 @@
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import crypto from "node:crypto";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PUBLIC_DIR = path.join(__dirname, "public");
+const PORT = Number(process.env.PORT || 8780);
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : "";
+const HOST = process.env.HOST || (DATA_DIR || process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
+const DEFAULT_PROJECTS_DIR = DATA_DIR ? path.join(DATA_DIR, "projects") : path.join(os.homedir(), "Documents", "Craft Anything");
+const UPLOAD_DIR = DATA_DIR ? path.join(DATA_DIR, "uploads") : path.join(os.tmpdir(), "iegravity-uploads");
+const WB_PROJECT_DIR = DATA_DIR ? path.join(DATA_DIR, "workbench.cany") : path.join(os.tmpdir(), "craft-studio-workbench.cany");
+const SKILLS_DIR = DATA_DIR ? path.join(DATA_DIR, "skills") : path.join(os.homedir(), ".iegravity", "skills");
+const SKILLS_STATE_FILE = DATA_DIR ? path.join(DATA_DIR, "skills-state.json") : path.join(os.homedir(), ".iegravity", "skills-state.json");
+
+if (DATA_DIR) {
+  fs.mkdirSync(DEFAULT_PROJECTS_DIR, { recursive: true });
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+  fs.mkdirSync(SKILLS_DIR, { recursive: true });
+  fs.mkdirSync(path.join(DATA_DIR, "config"), { recursive: true });
+  fs.mkdirSync(path.join(DATA_DIR, "local-share"), { recursive: true });
+}
+
+function getCliEnv() {
+  if (!DATA_DIR) return process.env;
+  return {
+    ...process.env,
+    HOME: DATA_DIR,
+    XDG_CONFIG_HOME: path.join(DATA_DIR, "config"),
+    XDG_DATA_HOME: path.join(DATA_DIR, "local-share"),
+  };
+}
+
+// Antigravity-style Terminals & Background Tasks Registry
+const bgTasks = new Map();
+
+function createBgTask({ title, kind = "terminal", command = "", cwd = "", isInteractive = false }) {
+  const id = crypto.randomUUID().slice(0, 8);
+  const workDir = cwd && fs.existsSync(cwd) ? cwd : path.join(os.homedir(), "Documents", "Craft Anything");
+  fs.mkdirSync(workDir, { recursive: true });
+
+  const shell = process.platform === "win32" ? "powershell.exe" : "bash";
+  const args = isInteractive
+    ? (process.platform === "win32" ? ["-NoLogo", "-NoExit", "-Command", "-"] : ["-i"])
+    : (process.platform === "win32" ? ["-NoLogo", "-NoProfile", "-Command", command] : ["-lc", command]);
+
+  const child = spawn(shell, args, {
+    cwd: workDir,
+    windowsHide: true,
+    stdio: ["pipe", "pipe", "pipe"],
+    env: { ...process.env, TERM: "xterm-256color" },
+  });
+
+  const task = {
+    id,
+    title: title || (isInteractive ? `Terminal (${path.basename(workDir)})` : command.slice(0, 48)),
+    kind,
+    command,
+    cwd: workDir,
+    pid: child.pid,
+    status: "running",
+    exitCode: null,
+    startedAt: new Date().toISOString(),
+    buffer: [],
+    subscribers: new Set(),
+    child,
+  };
+
+  const pushLog = (stream, text) => {
+    const entry = { stream, text, ts: Date.now() };
+    task.buffer.push(entry);
+    if (task.buffer.length > 600) task.buffer.shift();
+    for (const send of task.subscribers) {
+      try { send("output", entry); } catch {}
+    }
+  };
+
+  if (isInteractive) {
+    pushLog("system", `PS ${workDir}>\n`);
+  } else if (command) {
+    pushLog("system", `$ ${command}\n`);
+  }
+
+  child.stdout.on("data", (chunk) => pushLog("stdout", chunk.toString("utf8")));
+  child.stderr.on("data", (chunk) => pushLog("stderr", chunk.toString("utf8")));
+  child.on("error", (err) => {
+    task.status = "failed";
+    pushLog("stderr", `\n[Process error: ${err.message}]\n`);
+  });
+  child.on("close", (code) => {
+    task.status = code === 0 ? "done" : "exited";
+    task.exitCode = code;
+    pushLog("system", `\n[Exited with code ${code}]\n`);
+    for (const send of task.subscribers) {
+      try { send("exit", { code, status: task.status }); } catch {}
+    }
+  });
+
+  bgTasks.set(id, task);
+  return task;
+}
+
+function saveTurnSnapshot(rootDir, snapMap) {
+  const snapshotId = `${Date.now()}-${crypto.randomUUID().slice(0, 6)}`;
+  const snapDir = path.join(rootDir, ".iegravity-snapshots");
+  fs.mkdirSync(snapDir, { recursive: true });
+  const payload = { snapshotId, rootDir, createdAt: new Date().toISOString(), files: Array.from(snapMap.entries()) };
+  fs.writeFileSync(path.join(snapDir, `${snapshotId}.json`), JSON.stringify(payload));
+  return snapshotId;
+}
+
+function readDraftBriefAndPlan(rootDir) {
+  if (!rootDir) return null;
+  const craftFile = path.join(rootDir, "craft.json");
+  if (!fs.existsSync(craftFile)) return null;
+  const data = parseJsonSafe(fs.readFileSync(craftFile, "utf8"));
+  if (!data) return null;
+  return {
+    brief: data.brief || null,
+    plan: Array.isArray(data.plan) ? data.plan : [],
+  };
+}
+
+function isConversationalIntent(text) {
+  const clean = String(text || "").trim().toLowerCase();
+  if (!clean) return true;
+  if (/\[attached image:|\[attached file:|\[url:/i.test(clean)) return false;
+  const greetingRe = /^(hi|hello|hey|yo|sup|good\s+(morning|afternoon|evening)|thanks|thank\s+you|ok|okay|cool|nice|great)[!?. ]*$/i;
+  if (greetingRe.test(clean)) return true;
+  const buildVerbs = /\b(add|create|build|make|change|update|edit|fix|remove|delete|replace|install|put|set|style|redesign|implement|write|generate|modify|rename|move|revert|apply)\b/i;
+  if (buildVerbs.test(clean)) return false;
+  const questionStart = /^(what|why|how|who|when|where|which|is|are|can|could|would|do|does|did|explain|tell me)\b/i;
+  if (questionStart.test(clean) || clean.endsWith("?")) return true;
+  return false;
+}
+
+function serializeBgTask(t) {
+  return {
+    id: t.id,
+    title: t.title,
+    kind: t.kind,
+    command: t.command,
+    cwd: t.cwd,
+    pid: t.pid,
+    status: t.status,
+    exitCode: t.exitCode,
+    startedAt: t.startedAt,
+  };
+}
+
+function captureProjectSnapshot(rootDir) {
+  const snap = new Map();
+  const skipDirs = new Set(["node_modules", ".git", "target", "dist", "build", ".next", "inbox", ".iegravity-snapshots"]);
+  const skipFiles = new Set(["craft.json", "feed.json", "transcript.json", "usage.json", "build-progress.json"]);
+  const textExts = new Set([".html", ".htm", ".css", ".js", ".mjs", ".ts", ".tsx", ".jsx", ".json", ".md", ".txt", ".py", ".rs", ".toml", ".yaml", ".yml", ".svg"]);
+  function walk(dir) {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const d of entries) {
+      if (skipDirs.has(d.name)) continue;
+      const full = path.join(dir, d.name);
+      if (d.isDirectory()) {
+        walk(full);
+      } else {
+        if (skipFiles.has(d.name)) continue;
+        const ext = path.extname(d.name).toLowerCase();
+        if (!textExts.has(ext)) continue;
+        try {
+          const st = fs.statSync(full);
+          if (st.size <= 256 * 1024) {
+            const rel = path.relative(rootDir, full).replace(/\\/g, "/");
+            snap.set(rel, fs.readFileSync(full, "utf8"));
+          }
+        } catch {}
+      }
+    }
+  }
+  walk(rootDir);
+  return snap;
+}
+
+function computeLineDiff(oldText, newText) {
+  const a = oldText ? oldText.split(/\r?\n/) : [];
+  const b = newText ? newText.split(/\r?\n/) : [];
+  // Simple Myers/LCS DP for files up to ~2500 lines
+  if (a.length * b.length > 2500000) {
+    return {
+      added: b.length,
+      removed: a.length,
+      lines: [
+        ...a.slice(0, 60).map((t, i) => ({ type: "del", oldLine: i + 1, newLine: null, text: t })),
+        ...b.slice(0, 120).map((t, i) => ({ type: "add", oldLine: null, newLine: i + 1, text: t })),
+      ],
+    };
+  }
+  const n = a.length, m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i][j] = a[i] === b[j] ? 1 + dp[i + 1][j + 1] : Math.max(dp[i + 1][j], dp[i][j + 1]);
+    }
+  }
+  const ops = [];
+  let i = 0, j = 0;
+  let added = 0, removed = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      ops.push({ type: "ctx", oldLine: i + 1, newLine: j + 1, text: a[i] });
+      i++; j++;
+    } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+      ops.push({ type: "del", oldLine: i + 1, newLine: null, text: a[i] });
+      removed++; i++;
+    } else {
+      ops.push({ type: "add", oldLine: null, newLine: j + 1, text: b[j] });
+      added++; j++;
+    }
+  }
+  while (i < n) { ops.push({ type: "del", oldLine: i + 1, newLine: null, text: a[i++] }); removed++; }
+  while (j < m) { ops.push({ type: "add", oldLine: null, newLine: j + 1, text: b[j++] }); added++; }
+
+  // Collapse unchanged context blocks > 6 lines with a "... N more lines ..." marker
+  const collapsed = [];
+  let ctxRun = [];
+  const flushCtx = (isStart, isEnd) => {
+    if (ctxRun.length === 0) return;
+    if (ctxRun.length <= 6) {
+      collapsed.push(...ctxRun);
+    } else {
+      if (!isStart) collapsed.push(...ctxRun.slice(0, 3));
+      collapsed.push({ type: "fold", count: ctxRun.length - (isStart ? 3 : 6) });
+      if (!isEnd) collapsed.push(...ctxRun.slice(-3));
+    }
+    ctxRun = [];
+  };
+  ops.forEach((op, idx) => {
+    if (op.type === "ctx") {
+      ctxRun.push(op);
+    } else {
+      flushCtx(collapsed.length === 0 && idx === ctxRun.length, false);
+      collapsed.push(op);
+    }
+  });
+  flushCtx(false, true);
+
+  return { added, removed, lines: collapsed };
+}
+
+function buildDiffSummary(rootDir, preSnap, postSnap) {
+  const allPaths = new Set([...preSnap.keys(), ...postSnap.keys()]);
+  const files = [];
+  let totalAdded = 0, totalRemoved = 0;
+  for (const rel of allPaths) {
+    const before = preSnap.get(rel);
+    const after = postSnap.get(rel);
+    if (before === after) continue;
+    const diff = computeLineDiff(before || "", after || "");
+    if (diff.added === 0 && diff.removed === 0) continue;
+    totalAdded += diff.added;
+    totalRemoved += diff.removed;
+    files.push({
+      relPath: rel,
+      path: path.join(rootDir, rel),
+      name: path.basename(rel),
+      added: diff.added,
+      removed: diff.removed,
+      lines: diff.lines,
+    });
+  }
+  return { rootDir, files, totalAdded, totalRemoved };
+}
+
+const SKILL_ALIASES = {
+  ecc: "https://github.com/affaan-m/everything-claude-code.git",
+  "everything-claude-code": "https://github.com/affaan-m/everything-claude-code.git",
+  hyperframe: "https://github.com/heygen-com/hyperframes.git",
+  hyperframes: "https://github.com/heygen-com/hyperframes.git",
+};
+
+function ensureSkillsDir() {
+  fs.mkdirSync(SKILLS_DIR, { recursive: true });
+}
+
+function readSkillsState() {
+  ensureSkillsDir();
+  if (!fs.existsSync(SKILLS_STATE_FILE)) return {};
+  return parseJsonSafe(fs.readFileSync(SKILLS_STATE_FILE, "utf8")) || {};
+}
+
+function writeSkillsState(st) {
+  ensureSkillsDir();
+  fs.writeFileSync(SKILLS_STATE_FILE, JSON.stringify(st, null, 2));
+}
+
+function parseSkillFrontmatter(mdText, fallbackName) {
+  const m = mdText.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  let name = fallbackName;
+  let description = "";
+  if (m) {
+    const fm = m[1];
+    const nMatch = fm.match(/^name:\s*(.+)$/m);
+    const dMatch = fm.match(/^description:\s*(.+)$/m);
+    if (nMatch) name = nMatch[1].trim().replace(/^['"]|['"]$/g, "");
+    if (dMatch) description = dMatch[1].trim().replace(/^['"]|['"]$/g, "");
+  }
+  return { name, description };
+}
+
+function listInstalledSkills() {
+  ensureSkillsDir();
+  const stateMap = readSkillsState();
+  const entries = fs.readdirSync(SKILLS_DIR, { withFileTypes: true }).filter((d) => d.isDirectory());
+  return entries.map((d) => {
+    const skillMd = path.join(SKILLS_DIR, d.name, "SKILL.md");
+    const content = fs.existsSync(skillMd) ? fs.readFileSync(skillMd, "utf8") : "";
+    const meta = parseSkillFrontmatter(content, d.name);
+    const st = stateMap[d.name] || { enabled: true };
+    return {
+      id: d.name,
+      name: meta.name || d.name,
+      description: meta.description || "Installed agent skill",
+      enabled: st.enabled !== false,
+      source: st.source || "local",
+      path: path.join(SKILLS_DIR, d.name),
+    };
+  });
+}
+
+const STOP_WORDS = new Set([
+  "the", "and", "for", "with", "that", "this", "from", "your", "you", "are", "was",
+  "please", "make", "build", "create", "want", "need", "help", "can", "how", "what",
+  "use", "using", "app", "web", "application", "simple", "new", "into", "about",
+]);
+
+function getActiveSkillsContext(userPrompt = "") {
+  const skills = listInstalledSkills().filter((s) => s.enabled);
+  if (skills.length === 0) return { context: "", picked: [] };
+
+  const rawPrompt = String(userPrompt || "").toLowerCase();
+  const tokens = rawPrompt
+    .split(/[^a-z0-9_-]+/)
+    .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
+
+  const scored = [];
+  for (const s of skills) {
+    const idLow = s.id.toLowerCase();
+    const nameLow = s.name.toLowerCase();
+    const descLow = (s.description || "").toLowerCase();
+    let score = 0;
+
+    if (rawPrompt.includes(`@${idLow}`) || rawPrompt.includes(`/${idLow}`)) {
+      score += 100;
+    }
+    for (const tok of tokens) {
+      const idWords = idLow.split(/[-_]+/);
+      if (idWords.includes(tok) || nameLow === tok) score += 10;
+      else if (idLow.includes(tok) || nameLow.includes(tok)) score += 5;
+      if (descLow.includes(tok)) score += 3;
+    }
+    if (score > 0) scored.push({ skill: s, score });
+  }
+
+  scored.sort((a, b) => b.score - a.score);
+  const top = scored.slice(0, 4);
+  if (top.length === 0) return { context: "", picked: [] };
+
+  const blocks = [];
+  const picked = [];
+  let totalChars = 0;
+  for (const { skill } of top) {
+    const mdPath = path.join(skill.path, "SKILL.md");
+    if (!fs.existsSync(mdPath)) continue;
+    const raw = fs.readFileSync(mdPath, "utf8").slice(0, 3000);
+    if (totalChars + raw.length > 12000) break;
+    blocks.push(`### Skill: ${skill.name}\n${raw}`);
+    picked.push(skill.id);
+    totalChars += raw.length;
+  }
+
+  const context = blocks.length
+    ? `[Active ieGravity Agent Skills — follow these instructions]\n${blocks.join("\n\n")}\n\n[User Request]\n`
+    : "";
+  return { context, picked };
+}
+
+function findSkillDirs(rootDir, maxDepth = 4, depth = 0) {
+  const found = [];
+  if (depth > maxDepth) return found;
+  const skillFile = path.join(rootDir, "SKILL.md");
+  if (fs.existsSync(skillFile)) found.push(rootDir);
+  let ents = [];
+  try { ents = fs.readdirSync(rootDir, { withFileTypes: true }); } catch { return found; }
+  for (const ent of ents) {
+    if (!ent.isDirectory() || ent.name === ".git" || ent.name === "node_modules") continue;
+    found.push(...findSkillDirs(path.join(rootDir, ent.name), maxDepth, depth + 1));
+  }
+  return found;
+}
+
+function resolveRepoUrl(input) {
+  const trimmed = String(input || "").trim();
+  const lower = trimmed.toLowerCase();
+  if (SKILL_ALIASES[lower]) return SKILL_ALIASES[lower];
+  if (/^https?:\/\//i.test(trimmed)) return trimmed.endsWith(".git") ? trimmed : `${trimmed}.git`;
+  if (/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(trimmed)) return `https://github.com/${trimmed}.git`;
+  return null;
+}
+
+async function installSkillsFromSource(sourceInput) {
+  const repoUrl = resolveRepoUrl(sourceInput);
+  if (!repoUrl) throw new Error(`Unrecognized skill or repository: "${sourceInput}". Use "ecc", "hyperframes", or "owner/repo".`);
+
+  ensureSkillsDir();
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "iegravity-skill-"));
+  try {
+    await new Promise((resolve, reject) => {
+      const child = spawn("git", ["clone", "--depth", "1", repoUrl, tmpDir], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      let err = "";
+      child.stderr.on("data", (d) => (err += d.toString("utf8")));
+      child.on("error", reject);
+      child.on("close", (code) => (code === 0 ? resolve() : reject(new Error(err || `git clone failed (${code})`))));
+    });
+
+    const skillDirs = findSkillDirs(tmpDir, 4);
+    const stateMap = readSkillsState();
+    const installed = [];
+
+    if (skillDirs.length === 0) {
+      // Fallback: if repo has README.md (like a harness/plugin repo without root SKILL.md), create a summary SKILL.md
+      const repoName = path.basename(repoUrl, ".git").replace(/[^a-zA-Z0-9._-]/g, "-");
+      const destDir = path.join(SKILLS_DIR, repoName);
+      fs.mkdirSync(destDir, { recursive: true });
+      const readme = fs.existsSync(path.join(tmpDir, "README.md")) ? fs.readFileSync(path.join(tmpDir, "README.md"), "utf8").slice(0, 6000) : "";
+      fs.writeFileSync(path.join(destDir, "SKILL.md"), `---\nname: ${repoName}\ndescription: Installed from ${repoUrl}\n---\n\n${readme}`);
+      stateMap[repoName] = { enabled: true, source: repoUrl, installedAt: new Date().toISOString() };
+      installed.push(repoName);
+    } else {
+      for (const dir of skillDirs) {
+        const md = fs.readFileSync(path.join(dir, "SKILL.md"), "utf8");
+        const fallback = path.basename(dir) === path.basename(tmpDir) ? path.basename(repoUrl, ".git") : path.basename(dir);
+        const meta = parseSkillFrontmatter(md, fallback);
+        const safeId = meta.name.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-|-$/g, "") || fallback;
+        const destDir = path.join(SKILLS_DIR, safeId);
+        fs.cpSync(dir, destDir, { recursive: true, force: true });
+        stateMap[safeId] = { enabled: true, source: repoUrl, installedAt: new Date().toISOString() };
+        installed.push(safeId);
+      }
+    }
+
+    writeSkillsState(stateMap);
+    return { repoUrl, installed };
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
+  }
+}
+
+function parseInstallIntent(text) {
+  const m = String(text || "").trim().match(/^(?:\/plugin\s+install|\/skill\s+install|install\s+skill|install\s+plugin|install)\s+([^\s]+)\s*$/i);
+  if (!m) return null;
+  const target = m[1].trim();
+  if (resolveRepoUrl(target)) return target;
+  return null;
+}
+
+const CLI_CANDIDATES = [
+  process.env.CLI_PATH,
+  process.env.CRAFT_ANYTHING_CLI,
+  "/usr/local/bin/craft-anything-cli",
+  "c:\\Users\\hp\\Downloads\\craft-anything-portable\\craft-anything-0.7.0-windows-x64-portable\\craft-anything-cli.exe",
+  path.join(__dirname, "..", "craft-anything-main", "target", "release", process.platform === "win32" ? "craft-anything-cli.exe" : "craft-anything-cli"),
+  path.join(__dirname, "..", "craft-anything-main", "target", "debug", process.platform === "win32" ? "craft-anything-cli.exe" : "craft-anything-cli"),
+  process.platform === "win32" ? "craft-anything-cli.exe" : "craft-anything-cli",
+].filter(Boolean);
+
+function findCli() {
+  for (const candidate of CLI_CANDIDATES) {
+    if (candidate.includes(path.sep) || candidate.includes("/")) {
+      if (fs.existsSync(candidate)) return candidate;
+    } else {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+const CLI_PATH = findCli();
+const activeJobs = new Map();
+
+function sendJson(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Content-Length": Buffer.byteLength(body),
+    "Cache-Control": "no-store",
+  });
+  res.end(body);
+}
+
+function readBody(req, maxBytes = 50 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on("data", (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error("Request body too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolve(Buffer.concat(chunks)));
+    req.on("error", reject);
+  });
+}
+
+async function readJson(req) {
+  const buf = await readBody(req);
+  if (!buf.length) return {};
+  return JSON.parse(buf.toString("utf8"));
+}
+
+function runCli(args, { stdinText = null, timeoutMs = 60000 } = {}) {
+  return new Promise((resolve, reject) => {
+    if (!CLI_PATH) {
+      reject(new Error("craft-anything-cli executable not found"));
+      return;
+    }
+    const child = spawn(CLI_PATH, args, {
+      windowsHide: true,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: getCliEnv(),
+    });
+    let stdout = "";
+    let stderr = "";
+    const timer = setTimeout(() => {
+      child.kill();
+      reject(new Error("CLI command timed out"));
+    }, timeoutMs);
+
+    child.stdout.on("data", (d) => (stdout += d.toString("utf8")));
+    child.stderr.on("data", (d) => (stderr += d.toString("utf8")));
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({ code, stdout, stderr });
+    });
+
+    if (stdinText !== null) child.stdin.write(stdinText);
+    child.stdin.end();
+  });
+}
+
+function parseJsonSafe(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function startSse(res) {
+  res.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    Connection: "keep-alive",
+  });
+  return (event, data) => {
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+  };
+}
+
+function buildGlobalFlags(opts = {}) {
+  const flags = [];
+  if (opts.project) flags.push("--project", String(opts.project));
+  if (opts.allowRun) flags.push("--allow-run");
+  if (opts.mode === "deep") flags.push("--deep");
+  else if (opts.mode === "clean-room") flags.push("--clean-room");
+  return flags;
+}
+
+const MIME_TYPES = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+};
+
+async function handleApi(req, res, url) {
+  const pathname = url.pathname;
+
+  if (req.method === "GET" && pathname === "/api/health") {
+    let version = null;
+    if (CLI_PATH) {
+      try {
+        const out = await runCli(["--version"], { timeoutMs: 5000 });
+        version = out.stdout.trim();
+      } catch {}
+    }
+    return sendJson(res, 200, {
+      ok: Boolean(CLI_PATH),
+      cliPath: CLI_PATH,
+      version,
+      projectsDir: DEFAULT_PROJECTS_DIR,
+      platform: process.platform,
+      headless: process.platform !== "win32",
+    });
+  }
+
+  // Settings (real config.toml via settings-show / settings-set)
+  if (req.method === "GET" && pathname === "/api/settings") {
+    const out = await runCli(["settings-show", "--json"]);
+    return sendJson(res, 200, { ok: out.code === 0, data: parseJsonSafe(out.stdout)?.result || null });
+  }
+
+  if (req.method === "POST" && pathname === "/api/settings") {
+    const body = await readJson(req);
+    const { key, value } = body;
+    if (!key) return sendJson(res, 400, { error: "Setting key is required" });
+    const valStr = typeof value === "string" ? value : JSON.stringify(value);
+    const out = await runCli(["settings-set", "--key", String(key), "--value", valStr, "--json"]);
+    return sendJson(res, out.code === 0 ? 200 : 400, {
+      ok: out.code === 0,
+      data: parseJsonSafe(out.stdout),
+      stderr: out.stderr,
+    });
+  }
+
+  // Engines (real engines-list / engines-install)
+  if (req.method === "GET" && pathname === "/api/engines") {
+    const out = await runCli(["engines-list", "--json"]);
+    return sendJson(res, 200, { ok: out.code === 0, data: parseJsonSafe(out.stdout)?.result || null });
+  }
+
+  if (req.method === "POST" && pathname === "/api/engines/install") {
+    const body = await readJson(req);
+    const { engine } = body;
+    if (!engine) return sendJson(res, 400, { error: "Engine id is required" });
+
+    const send = startSse(res);
+    const jobId = crypto.randomUUID();
+    const child = spawn(CLI_PATH, ["engines-install", "--engine", String(engine), "--json"], {
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    activeJobs.set(jobId, child);
+    send("started", { jobId, engine });
+
+    child.stdout.on("data", (d) => send("log", { stream: "stdout", text: d.toString("utf8") }));
+    child.stderr.on("data", (d) => send("log", { stream: "stderr", text: d.toString("utf8") }));
+    child.on("close", (code) => {
+      activeJobs.delete(jobId);
+      send("done", { code, jobId });
+      res.end();
+    });
+    return;
+  }
+
+  // Skills (Antigravity / Claude Code compatible SKILL.md manager)
+  if (req.method === "GET" && pathname === "/api/skills") {
+    return sendJson(res, 200, { ok: true, skills: listInstalledSkills() });
+  }
+
+  if (req.method === "POST" && pathname === "/api/skills/install") {
+    const body = await readJson(req);
+    if (!body.source) return sendJson(res, 400, { error: "source is required" });
+    try {
+      const result = await installSkillsFromSource(body.source);
+      return sendJson(res, 200, { ok: true, ...result });
+    } catch (err) {
+      return sendJson(res, 400, { ok: false, error: err.message });
+    }
+  }
+
+  if (req.method === "POST" && pathname === "/api/skills/toggle") {
+    const body = await readJson(req);
+    const st = readSkillsState();
+    st[body.name] = { ...(st[body.name] || {}), enabled: Boolean(body.enabled) };
+    writeSkillsState(st);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === "POST" && pathname === "/api/skills/remove") {
+    const body = await readJson(req);
+    const targetDir = path.join(SKILLS_DIR, path.basename(String(body.name || "")));
+    if (fs.existsSync(targetDir)) fs.rmSync(targetDir, { recursive: true, force: true });
+    const st = readSkillsState();
+    delete st[body.name];
+    writeSkillsState(st);
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Plugins (real plugins-list / plugins-add / plugins-test / plugins-remove)
+  if (req.method === "GET" && pathname === "/api/plugins") {
+    const out = await runCli(["plugins-list", "--json"]);
+    return sendJson(res, 200, { ok: out.code === 0, data: parseJsonSafe(out.stdout)?.result || null });
+  }
+
+  if (req.method === "POST" && pathname === "/api/plugins") {
+    const body = await readJson(req);
+    const { action = "add", id, command, args = "" } = body;
+    if (action === "remove") {
+      const out = await runCli(["plugins-remove", "--id", String(id), "--json"]);
+      return sendJson(res, out.code === 0 ? 200 : 400, { ok: out.code === 0, data: parseJsonSafe(out.stdout), stderr: out.stderr });
+    }
+    const cmdName = action === "test" ? "plugins-test" : "plugins-add";
+    const cliArgs = [cmdName, "--id", String(id), "--command", String(command), "--json"];
+    if (args && String(args).trim()) {
+      cliArgs.push("--args", String(args).trim());
+    }
+    const out = await runCli(cliArgs, { timeoutMs: 30000 });
+    return sendJson(res, out.code === 0 ? 200 : 400, { ok: out.code === 0, data: parseJsonSafe(out.stdout), stderr: out.stderr });
+  }
+
+  // Projects list (scans projects_dir + project_folders)
+  if (req.method === "GET" && pathname === "/api/projects") {
+    const settingsOut = await runCli(["settings-show", "--json"]).catch(() => ({ stdout: "{}" }));
+    const settings = parseJsonSafe(settingsOut.stdout)?.result?.settings || {};
+    const defaultDir = settings.projects_dir || path.join(os.homedir(), "Documents", "Craft Anything");
+    const dirs = [defaultDir, ...(settings.project_folders || [])].filter(Boolean);
+    const projects = [];
+    const seen = new Set();
+
+    for (const root of dirs) {
+      if (!fs.existsSync(root)) continue;
+      let entries = [];
+      try {
+        entries = fs.readdirSync(root, { withFileTypes: true });
+      } catch {
+        continue;
+      }
+      for (const ent of entries) {
+        if (!ent.isDirectory()) continue;
+        const full = path.join(root, ent.name);
+        if (seen.has(full)) continue;
+        seen.add(full);
+        const craftJsonPath = path.join(full, "craft.json");
+        let meta = {};
+        if (fs.existsSync(craftJsonPath)) {
+          meta = parseJsonSafe(fs.readFileSync(craftJsonPath, "utf8")) || {};
+        }
+        projects.push({
+          name: ent.name,
+          path: full,
+          target: meta.target || null,
+          request: meta.request || null,
+          status: meta.status || null,
+          hasCraftJson: fs.existsSync(craftJsonPath),
+        });
+      }
+    }
+    return sendJson(res, 200, { projectsDir: defaultDir, projects });
+  }
+
+  if (req.method === "POST" && pathname === "/api/projects/delete") {
+    const body = await readJson(req);
+    const targetPath = body.path;
+    if (!targetPath || !fs.existsSync(targetPath)) {
+      return sendJson(res, 404, { error: "Project folder not found" });
+    }
+    fs.rmSync(targetPath, { recursive: true, force: true });
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === "POST" && pathname === "/api/projects/open-folder") {
+    const body = await readJson(req);
+    const targetPath = body.path;
+    if (!targetPath || !fs.existsSync(targetPath)) {
+      return sendJson(res, 404, { error: "Folder not found" });
+    }
+    if (process.platform === "win32") {
+      spawn("explorer.exe", [targetPath], { detached: true, stdio: "ignore" }).unref();
+      return sendJson(res, 200, { ok: true });
+    }
+    return sendJson(res, 200, { ok: true, headless: true, path: targetPath });
+  }
+
+  if (req.method === "POST" && pathname === "/api/projects/rename") {
+    const body = await readJson(req);
+    const { path: oldPath, newName } = body;
+    if (!oldPath || !newName || !fs.existsSync(oldPath)) {
+      return sendJson(res, 400, { error: "Invalid path or new name" });
+    }
+    const safeName = path.basename(String(newName)).replace(/[<>:"/\\|?*]/g, "_");
+    const newPath = path.join(path.dirname(oldPath), safeName);
+    if (fs.existsSync(newPath)) {
+      return sendJson(res, 400, { error: "A project with that name already exists" });
+    }
+    fs.renameSync(oldPath, newPath);
+    return sendJson(res, 200, { ok: true, path: newPath, name: safeName });
+  }
+
+  if (req.method === "POST" && pathname === "/api/projects/duplicate") {
+    const body = await readJson(req);
+    const { path: srcPath, newName } = body;
+    if (!srcPath || !fs.existsSync(srcPath)) {
+      return sendJson(res, 400, { error: "Source project folder not found" });
+    }
+    const parentDir = path.dirname(srcPath);
+    const baseName = path.basename(String(newName || `${path.basename(srcPath)}-copy`)).replace(/[<>:"/\\|?*]/g, "_");
+    let targetName = baseName;
+    let targetPath = path.join(parentDir, targetName);
+    let idx = 2;
+    while (fs.existsSync(targetPath)) {
+      targetName = `${baseName}-${idx++}`;
+      targetPath = path.join(parentDir, targetName);
+    }
+    fs.cpSync(srcPath, targetPath, { recursive: true });
+    return sendJson(res, 200, { ok: true, path: targetPath, name: targetName });
+  }
+
+  if (req.method === "POST" && pathname === "/api/projects/revert") {
+    const body = await readJson(req);
+    const { projectDir, snapshotId } = body;
+    if (!projectDir || !snapshotId) return sendJson(res, 400, { error: "projectDir and snapshotId are required" });
+    const snapFile = path.join(projectDir, ".iegravity-snapshots", `${path.basename(String(snapshotId))}.json`);
+    if (!fs.existsSync(snapFile)) return sendJson(res, 404, { error: "Snapshot not found for this turn" });
+    const snapData = parseJsonSafe(fs.readFileSync(snapFile, "utf8"));
+    if (!snapData || !Array.isArray(snapData.files)) return sendJson(res, 500, { error: "Corrupted snapshot" });
+
+    const targetSet = new Map(snapData.files);
+    const currentSnap = captureProjectSnapshot(projectDir);
+    let restored = 0;
+    // Remove files created after the snapshot
+    for (const [rel] of currentSnap.entries()) {
+      if (!targetSet.has(rel)) {
+        const abs = path.join(projectDir, rel);
+        if (fs.existsSync(abs)) fs.unlinkSync(abs);
+      }
+    }
+    // Restore all files from snapshot
+    for (const [rel, content] of targetSet.entries()) {
+      const abs = path.join(projectDir, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, content, "utf8");
+      restored++;
+    }
+    return sendJson(res, 200, { ok: true, restored });
+  }
+
+  if (req.method === "POST" && pathname === "/api/intent") {
+    const body = await readJson(req);
+    const text = String(body.text || "");
+    return sendJson(res, 200, { ok: true, conversational: isConversationalIntent(text) });
+  }
+
+  // Native Windows Folder & File pickers (with headless/Linux fallback)
+  if (req.method === "POST" && pathname === "/api/pick-folder") {
+    if (process.platform !== "win32") {
+      return sendJson(res, 200, { ok: false, headless: true, defaultDir: DEFAULT_PROJECTS_DIR });
+    }
+    const body = await readJson(req).catch(() => ({}));
+    const initialDir = body.initialDir && fs.existsSync(body.initialDir) ? body.initialDir : "";
+    const title = String(body.title || "Pick your project's folder");
+    const psScript = path.join(__dirname, "pick-folder.ps1");
+
+    const picked = await new Promise((resolve, reject) => {
+      const psArgs = ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", psScript, "-Title", title];
+      if (initialDir) psArgs.push("-InitialDir", initialDir);
+      const child = spawn("powershell", psArgs, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (d) => (out += d.toString("utf8")));
+      child.stderr.on("data", (d) => (err += d.toString("utf8")));
+      child.on("error", reject);
+      child.on("close", () => resolve({ path: out.trim() || null, err: err.trim() || null }));
+    });
+    return sendJson(res, 200, { ok: Boolean(picked.path), path: picked.path, error: picked.err });
+  }
+
+  if (req.method === "POST" && pathname === "/api/pick-file") {
+    if (process.platform !== "win32") {
+      return sendJson(res, 200, { ok: false, headless: true });
+    }
+    const body = await readJson(req).catch(() => ({}));
+    const initialDir = body.initialDir && fs.existsSync(body.initialDir) ? body.initialDir : "";
+    const title = String(body.title || "Open a file").replace(/'/g, "''");
+    const script = [
+      "Add-Type -AssemblyName System.Windows.Forms",
+      "$owner = New-Object System.Windows.Forms.Form",
+      "$owner.TopMost = $true",
+      "$d = New-Object System.Windows.Forms.OpenFileDialog",
+      `$d.Title = '${title}'`,
+      initialDir ? `$d.InitialDirectory = '${initialDir.replace(/'/g, "''")}'` : "",
+      "$res = $d.ShowDialog($owner)",
+      "$owner.Dispose()",
+      "if ($res -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.FileName }",
+    ].filter(Boolean).join("; ");
+
+    const picked = await new Promise((resolve, reject) => {
+      const child = spawn("powershell", ["-NoProfile", "-STA", "-Command", script], {
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d.toString("utf8")));
+      child.on("error", reject);
+      child.on("close", () => resolve(out.trim() || null));
+    });
+    return sendJson(res, 200, { ok: Boolean(picked), path: picked });
+  }
+
+  // AI Backends
+  if (req.method === "GET" && pathname === "/api/ai/models") {
+    const name = url.searchParams.get("name");
+    if (!name) return sendJson(res, 400, { error: "name is required" });
+    const out = await runCli(["ai", "model", name, "--json"], { timeoutMs: 20000 });
+    return sendJson(res, 200, { ok: out.code === 0, data: parseJsonSafe(out.stdout), stderr: out.stderr });
+  }
+
+  if (req.method === "POST" && pathname === "/api/ai/models") {
+    const body = await readJson(req);
+    const { name, model } = body;
+    if (!name || !model) return sendJson(res, 400, { error: "name and model are required" });
+    const out = await runCli(["ai", "model", String(name), String(model)], { timeoutMs: 15000 });
+    return sendJson(res, out.code === 0 ? 200 : 400, { ok: out.code === 0, stdout: out.stdout, stderr: out.stderr });
+  }
+
+  if (req.method === "GET" && pathname === "/api/ai/backends") {
+    const [listRes, detectRes] = await Promise.all([
+      runCli(["ai", "list", "--json"]),
+      runCli(["ai", "detect", "--json"]),
+    ]);
+    return sendJson(res, 200, {
+      configured: parseJsonSafe(listRes.stdout) || [],
+      detected: parseJsonSafe(detectRes.stdout) || [],
+      notes: detectRes.stderr.trim() || null,
+    });
+  }
+
+  if (req.method === "POST" && pathname === "/api/ai/backends") {
+    const body = await readJson(req);
+    const { action = "add", name, kind, model, baseUrl, apiKey, program, sshHost } = body;
+    if (!name) return sendJson(res, 400, { error: "Backend name is required" });
+
+    if (action === "remove") {
+      const out = await runCli(["ai", "remove", name]);
+      return sendJson(res, out.code === 0 ? 200 : 400, { ok: out.code === 0, stdout: out.stdout, stderr: out.stderr });
+    }
+    if (action === "on" || action === "off") {
+      const out = await runCli(["ai", action, name]);
+      return sendJson(res, out.code === 0 ? 200 : 400, { ok: out.code === 0, stdout: out.stdout, stderr: out.stderr });
+    }
+
+    if (!kind) return sendJson(res, 400, { error: "Backend kind is required" });
+    const args = ["ai", "add", name, "--kind", kind];
+    if (model) args.push("--model", model);
+    if (baseUrl) args.push("--base-url", baseUrl);
+    if (program) args.push("--program", program);
+    if (sshHost) args.push("--ssh-host", sshHost);
+
+    let stdinText = null;
+    if (apiKey) {
+      args.push("--key-stdin");
+      stdinText = `${apiKey}\n`;
+    }
+    const out = await runCli(args, { stdinText });
+    return sendJson(res, out.code === 0 ? 200 : 400, {
+      ok: out.code === 0,
+      stdout: out.stdout.trim(),
+      stderr: out.stderr.trim(),
+    });
+  }
+
+  // Reverse Engineering: Open target & extract functions, strings, sections, imports, exports, hex
+  if (req.method === "POST" && pathname === "/api/re/open") {
+    const body = await readJson(req);
+    const targetPath = body.path;
+    if (!targetPath || !fs.existsSync(targetPath)) {
+      return sendJson(res, 400, { error: "Target path not found" });
+    }
+    const gFlags = buildGlobalFlags({ mode: body.mode || "deep", project: body.project || WB_PROJECT_DIR, allowRun: body.allowRun });
+    const isDir = fs.statSync(targetPath).isDirectory();
+
+    const triageOut = await runCli([...gFlags, "--format", "json", "triage", targetPath], { timeoutMs: 60000 }).catch((e) => ({ stdout: "", stderr: e.message }));
+    const triage = parseJsonSafe(triageOut.stdout);
+
+    if (isDir) {
+      return sendJson(res, 200, { ok: true, isDir: true, path: targetPath, triage });
+    }
+
+    const [fnOut, strOut, secOut, impOut, expOut, resOut] = await Promise.all([
+      runCli([...gFlags, "native-functions-list", targetPath, "--limit", "200", "--json"], { timeoutMs: 60000 }).catch(() => ({ stdout: "{}" })),
+      runCli([...gFlags, "native-strings-browse", targetPath, "--limit", "200", "--json"], { timeoutMs: 60000 }).catch(() => ({ stdout: "{}" })),
+      runCli([...gFlags, "native-sections-list", targetPath, "--json"], { timeoutMs: 30000 }).catch(() => ({ stdout: "{}" })),
+      runCli([...gFlags, "native-library-calls-list", targetPath, "--json"], { timeoutMs: 30000 }).catch(() => ({ stdout: "{}" })),
+      runCli([...gFlags, "native-offered-symbols-list", targetPath, "--json"], { timeoutMs: 30000 }).catch(() => ({ stdout: "{}" })),
+      runCli([...gFlags, "native-pe-resources-list", targetPath, "--json"], { timeoutMs: 30000 }).catch(() => ({ stdout: "{}" })),
+    ]);
+
+    return sendJson(res, 200, {
+      ok: true,
+      isDir: false,
+      path: targetPath,
+      triage,
+      functions: parseJsonSafe(fnOut.stdout)?.result || null,
+      strings: parseJsonSafe(strOut.stdout)?.result || null,
+      sections: parseJsonSafe(secOut.stdout)?.result || null,
+      imports: parseJsonSafe(impOut.stdout)?.result || null,
+      exports: parseJsonSafe(expOut.stdout)?.result || null,
+      resources: parseJsonSafe(resOut.stdout)?.result || null,
+    });
+  }
+
+  // Reverse Engineering: Inspect a specific function (Pseudo-C, Disassembly, Hex, Call Graph)
+  if (req.method === "POST" && pathname === "/api/re/function") {
+    const body = await readJson(req);
+    const { path: targetPath, address, mode = "deep" } = body;
+    if (!targetPath || !address) return sendJson(res, 400, { error: "path and address are required" });
+    const gFlags = buildGlobalFlags({ mode, project: body.project || WB_PROJECT_DIR });
+
+    const [pseudoOut, disasmOut, bytesOut, graphOut] = await Promise.all([
+      runCli([...gFlags, "native-function-pseudocode", targetPath, "--function", String(address), "--json"], { timeoutMs: 30000 }).catch((e) => ({ stdout: "", stderr: e.message })),
+      runCli([...gFlags, "native-function-disassemble", targetPath, "--function", String(address), "--json"], { timeoutMs: 30000 }).catch((e) => ({ stdout: "", stderr: e.message })),
+      runCli([...gFlags, "native-bytes-show", targetPath, "--address", String(address), "--json"], { timeoutMs: 30000 }).catch((e) => ({ stdout: "", stderr: e.message })),
+      runCli([...gFlags, "native-call-graph-show", targetPath, "--function", String(address), "--json"], { timeoutMs: 30000 }).catch((e) => ({ stdout: "", stderr: e.message })),
+    ]);
+
+    return sendJson(res, 200, {
+      ok: true,
+      address,
+      pseudocode: parseJsonSafe(pseudoOut.stdout)?.result || pseudoOut.stderr || null,
+      disassembly: parseJsonSafe(disasmOut.stdout)?.result || disasmOut.stderr || null,
+      hex: parseJsonSafe(bytesOut.stdout)?.result || bytesOut.stderr || null,
+      graph: parseJsonSafe(graphOut.stdout)?.result || graphOut.stderr || null,
+    });
+  }
+
+  // Reverse Engineering: Export Pseudo-C source folder
+  if (req.method === "POST" && pathname === "/api/re/source") {
+    const body = await readJson(req);
+    const { path: targetPath, outputDir, mode = "deep" } = body;
+    if (!targetPath) return sendJson(res, 400, { error: "path is required" });
+    const outDir = outputDir || path.join(os.tmpdir(), `craft-src-${Date.now()}`);
+    const gFlags = buildGlobalFlags({ mode, project: body.project || WB_PROJECT_DIR });
+    const out = await runCli([...gFlags, "native-source-folder-write", targetPath, "--output-directory", outDir, "--json"], { timeoutMs: 60000 });
+    return sendJson(res, out.code === 0 ? 200 : 400, {
+      ok: out.code === 0,
+      outputDir: outDir,
+      data: parseJsonSafe(out.stdout)?.result || null,
+      stderr: out.stderr,
+    });
+  }
+
+  // Tools list & arbitrary tool runner (for Ctrl+K Command Palette)
+  if (req.method === "GET" && pathname === "/api/tools") {
+    const out = await runCli(["commands", "--json"]);
+    return sendJson(res, 200, { ok: out.code === 0, tools: parseJsonSafe(out.stdout) || [] });
+  }
+
+  if (req.method === "POST" && pathname === "/api/tools/run") {
+    const body = await readJson(req);
+    const { command, args = [], mode = "deep", project, allowRun } = body;
+    if (!command) return sendJson(res, 400, { error: "Tool command is required" });
+    const gFlags = buildGlobalFlags({ mode, project: project || WB_PROJECT_DIR, allowRun });
+    const out = await runCli([...gFlags, String(command), ...args.map(String), "--json"], { timeoutMs: 60000 });
+    return sendJson(res, out.code === 0 ? 200 : 400, {
+      ok: out.code === 0,
+      data: parseJsonSafe(out.stdout),
+      stdout: out.stdout,
+      stderr: out.stderr,
+    });
+  }
+
+  if (req.method === "POST" && pathname === "/api/triage") {
+    const body = await readJson(req);
+    let targetPath = body.path;
+    let tempFile = null;
+
+    if (!targetPath && body.fileName && body.contentBase64) {
+      const safeName = path.basename(body.fileName).replace(/[^a-zA-Z0-9._-]/g, "_");
+      const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "craft-studio-"));
+      tempFile = path.join(tempDir, safeName);
+      fs.writeFileSync(tempFile, Buffer.from(body.contentBase64, "base64"));
+      targetPath = tempFile;
+    }
+
+    if (!targetPath) return sendJson(res, 400, { error: "Provide a file or file path" });
+
+    try {
+      const args = [...buildGlobalFlags(body), "--format", "json", "triage", targetPath];
+      const out = await runCli(args, { timeoutMs: 60000 });
+      return sendJson(res, out.code === 0 ? 200 : 400, {
+        ok: out.code === 0,
+        data: parseJsonSafe(out.stdout),
+        stdout: out.stdout,
+        stderr: out.stderr,
+      });
+    } finally {
+      if (tempFile) {
+        try { fs.rmSync(path.dirname(tempFile), { recursive: true, force: true }); } catch {}
+      }
+    }
+  }
+
+  if (req.method === "POST" && pathname === "/api/chat") {
+    const body = await readJson(req);
+    const { question, target, backend, beginner, mode, project, allowRun } = body;
+    if (!question || !String(question).trim()) return sendJson(res, 400, { error: "Question is required" });
+
+    const installTarget = parseInstallIntent(question);
+    if (installTarget) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      send("event", { type: "message", text: `Installing agent skill/plugin from "${installTarget}"…\n` });
+      try {
+        const result = await installSkillsFromSource(installTarget);
+        send("event", {
+          type: "message",
+          text: `✓ Installed ${result.installed.length} skill(s) from ${result.repoUrl}:\n• ${result.installed.join("\n• ")}\n\nThey are now enabled in Settings → Plugins and automatically active in your ieGravity chats.`,
+        });
+        send("done", { code: 0, jobId });
+      } catch (err) {
+        send("event", { type: "message", text: `✕ Install failed: ${err.message}` });
+        send("done", { code: 1, jobId });
+      }
+      res.end();
+      return;
+    }
+
+    const send = startSse(res);
+    const jobId = crypto.randomUUID();
+    const { context: skillCtx, picked } = getActiveSkillsContext(question);
+    if (picked.length > 0) send("note", { text: `Matched skills: ${picked.join(", ")}\n` });
+    const isDirProject = project && fs.existsSync(project) && fs.statSync(project).isDirectory();
+    const projCtx = isDirProject ? `[Project folder: ${project}]\n` : "";
+    const enrichedQuestion = skillCtx + projCtx + String(question);
+    const args = [...buildGlobalFlags({ mode, project: isDirProject ? null : project, allowRun }), "chat", enrichedQuestion, "--raw"];
+    if (target) args.push("--target", String(target));
+    else if (isDirProject) args.push("--target", String(project));
+    if (backend) args.push("--backend", String(backend));
+    if (beginner) args.push("--beginner");
+
+    const child = spawn(CLI_PATH, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: getCliEnv() });
+    activeJobs.set(jobId, child);
+    send("started", { jobId });
+
+    let lineBuf = "";
+    child.stdout.on("data", (chunk) => {
+      lineBuf += chunk.toString("utf8");
+      const lines = lineBuf.split(/\r?\n/);
+      lineBuf = lines.pop() ?? "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        const parsed = parseJsonSafe(trimmed);
+        send("event", parsed || { type: "text", text: trimmed });
+      }
+    });
+    child.stderr.on("data", (chunk) => {
+      const text = chunk.toString("utf8").trim();
+      if (text) send("note", { text });
+    });
+    child.on("close", (code) => {
+      if (lineBuf.trim()) {
+        const parsed = parseJsonSafe(lineBuf.trim());
+        send("event", parsed || { type: "text", text: lineBuf.trim() });
+      }
+      activeJobs.delete(jobId);
+      send("done", { code, jobId });
+      res.end();
+    });
+    req.on("close", () => {
+      if (activeJobs.has(jobId)) { child.kill(); activeJobs.delete(jobId); }
+    });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/rebuild") {
+    const body = await readJson(req);
+    const { target, request, backend, buildWith, rounds, projectFolder, mode, allowRun } = body;
+    if (!request || !String(request).trim()) return sendJson(res, 400, { error: "Request description is required" });
+
+    const installTarget = parseInstallIntent(request);
+    if (installTarget) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      send("log", { stream: "stdout", text: `Installing agent skill/plugin "${installTarget}"…\n` });
+      try {
+        const result = await installSkillsFromSource(installTarget);
+        send("log", {
+          stream: "stdout",
+          text: `✓ Installed ${result.installed.length} skill(s) from ${result.repoUrl}:\n  - ${result.installed.join("\n  - ")}\nEnabled in Settings → Plugins.\n`,
+        });
+        send("done", { code: 0, jobId });
+      } catch (err) {
+        send("log", { stream: "stderr", text: `Install failed: ${err.message}\n` });
+        send("done", { code: 1, jobId });
+      }
+      res.end();
+      return;
+    }
+
+    const send = startSse(res);
+    const jobId = crypto.randomUUID();
+    const { context: skillCtx, picked } = getActiveSkillsContext(request);
+    if (picked.length > 0) send("log", { stream: "stdout", text: `[Skills] Matched: ${picked.join(", ")}\n` });
+
+    // Capture pre-build file snapshot for Antigravity-style line-by-line Review diffs & Revert
+    let detectedProjectDir = projectFolder ? String(projectFolder) : "";
+    const preSnapshot = detectedProjectDir && fs.existsSync(detectedProjectDir)
+      ? captureProjectSnapshot(detectedProjectDir)
+      : new Map();
+    const snapshotId = detectedProjectDir && fs.existsSync(detectedProjectDir)
+      ? saveTurnSnapshot(detectedProjectDir, preSnapshot)
+      : null;
+
+    // Auto-copy any [Attached image: ...] into the project's app/ folder so logos/images render in Preview
+    let finalRequestText = String(request);
+    const attachedImgMatches = [...finalRequestText.matchAll(/\[Attached image:\s*([^\]]+)\]/g)];
+    if (attachedImgMatches.length > 0 && detectedProjectDir && fs.existsSync(detectedProjectDir)) {
+      const targetDirs = [
+        path.join(detectedProjectDir, "app", "src"),
+        path.join(detectedProjectDir, "app", "public"),
+        path.join(detectedProjectDir, "app"),
+      ].filter((d) => fs.existsSync(d));
+      const destDir = targetDirs[0] || path.join(detectedProjectDir, "app");
+      fs.mkdirSync(destDir, { recursive: true });
+      const copiedNames = [];
+      attachedImgMatches.forEach((m, idx) => {
+        const srcPath = m[1].trim();
+        if (!fs.existsSync(srcPath)) return;
+        const ext = path.extname(srcPath) || ".png";
+        const origName = path.basename(srcPath).replace(/^\d+-/, "");
+        const destFile = path.join(destDir, origName);
+        fs.copyFileSync(srcPath, destFile);
+        copiedNames.push(origName);
+        if (idx === 0 && /logo/i.test(finalRequestText)) {
+          const logoName = `logo${ext}`;
+          fs.copyFileSync(srcPath, path.join(destDir, logoName));
+          if (fs.existsSync(path.join(detectedProjectDir, "app", "dist"))) {
+            fs.copyFileSync(srcPath, path.join(detectedProjectDir, "app", "dist", logoName));
+          }
+          copiedNames.push(logoName);
+        }
+      });
+      if (copiedNames.length > 0) {
+        finalRequestText += `\n\n[Asset Note: Copied attached image(s) into the project web folder as: ${copiedNames.join(", ")}. Reference them directly with relative src="${copiedNames[copiedNames.length - 1]}" (do NOT use placeholder filenames).]`;
+      }
+    }
+
+    const enrichedRequest = skillCtx + finalRequestText;
+    const args = [
+      ...buildGlobalFlags({ mode, allowRun }),
+      "rebuild",
+      target && String(target).trim() ? String(target).trim() : "-",
+      enrichedRequest,
+      "--unattended",
+    ];
+    if (backend) args.push("--backend", String(backend));
+    if (buildWith && buildWith !== "auto") args.push("--build-with", String(buildWith));
+    if (rounds !== undefined && rounds !== null) args.push("--rounds", String(rounds));
+    if (projectFolder) args.push("--project-folder", String(projectFolder));
+
+    const child = spawn(CLI_PATH, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: getCliEnv() });
+    activeJobs.set(jobId, child);
+    send("started", { jobId, snapshotId });
+    let lastDraftJson = "";
+    const draftTimer = setInterval(() => {
+      if (!detectedProjectDir) return;
+      const draft = readDraftBriefAndPlan(detectedProjectDir);
+      if (draft) {
+        const j = JSON.stringify(draft);
+        if (j !== lastDraftJson) {
+          lastDraftJson = j;
+          send("draft", draft);
+        }
+      }
+    }, 1100);
+    child.stdout.on("data", (chunk) => {
+      const txt = chunk.toString("utf8");
+      const m = txt.match(/Project:\s*(.+)/);
+      if (m && m[1]) detectedProjectDir = m[1].trim();
+      send("log", { stream: "stdout", text: txt });
+    });
+    child.stderr.on("data", (chunk) => send("log", { stream: "stderr", text: chunk.toString("utf8") }));
+    child.on("close", (code) => {
+      clearInterval(draftTimer);
+      activeJobs.delete(jobId);
+      if (detectedProjectDir && fs.existsSync(detectedProjectDir)) {
+        const finalDraft = readDraftBriefAndPlan(detectedProjectDir);
+        if (finalDraft) send("draft", finalDraft);
+        try {
+          const postSnapshot = captureProjectSnapshot(detectedProjectDir);
+          const diffSummary = buildDiffSummary(detectedProjectDir, preSnapshot, postSnapshot);
+          if (diffSummary.files.length > 0) {
+            send("diff", { ...diffSummary, snapshotId, turnPrompt: String(request).slice(0, 140) });
+          }
+        } catch {}
+      }
+      send("done", { code, jobId, snapshotId });
+      res.end();
+    });
+    req.on("close", () => {
+      clearInterval(draftTimer);
+      if (activeJobs.has(jobId)) { child.kill(); activeJobs.delete(jobId); }
+    });
+    return;
+  }
+
+  if (req.method === "POST" && pathname.startsWith("/api/jobs/") && pathname.endsWith("/cancel")) {
+    const jobId = pathname.split("/")[3];
+    const child = activeJobs.get(jobId);
+    if (child) {
+      child.kill();
+      activeJobs.delete(jobId);
+      return sendJson(res, 200, { ok: true });
+    }
+    return sendJson(res, 404, { error: "Job not found" });
+  }
+
+  // ---- Antigravity-style Workspace APIs (Terminals, Background Tasks, Files, Browser Proxy) ----
+  if (req.method === "GET" && pathname === "/api/tasks") {
+    const tasks = Array.from(bgTasks.values()).map(serializeBgTask).reverse();
+    for (const [jid] of activeJobs.entries()) {
+      tasks.unshift({
+        id: jid,
+        title: `Active AI / Build Job (${jid.slice(0, 8)})`,
+        kind: "job",
+        command: "craft-anything-cli",
+        cwd: "",
+        pid: null,
+        status: "running",
+        exitCode: null,
+        startedAt: new Date().toISOString(),
+      });
+    }
+    return sendJson(res, 200, { ok: true, tasks });
+  }
+
+  if (req.method === "POST" && pathname === "/api/terminal/create") {
+    const body = await readJson(req);
+    const task = createBgTask({
+      title: body.title || undefined,
+      kind: "terminal",
+      cwd: body.cwd || "",
+      isInteractive: true,
+    });
+    if (body.initialCommand) {
+      try { task.child.stdin.write(String(body.initialCommand) + "\n"); } catch {}
+    }
+    return sendJson(res, 200, { ok: true, task: serializeBgTask(task) });
+  }
+
+  if (req.method === "POST" && pathname === "/api/tasks/run") {
+    const body = await readJson(req);
+    if (!body.command || !String(body.command).trim()) {
+      return sendJson(res, 400, { error: "command is required" });
+    }
+    const task = createBgTask({
+      title: body.title || String(body.command).slice(0, 48),
+      kind: body.kind || "task",
+      command: String(body.command),
+      cwd: body.cwd || "",
+      isInteractive: false,
+    });
+    return sendJson(res, 200, { ok: true, task: serializeBgTask(task) });
+  }
+
+  if (req.method === "GET" && pathname.startsWith("/api/tasks/") && pathname.endsWith("/stream")) {
+    const id = pathname.split("/")[3];
+    const task = bgTasks.get(id);
+    if (!task) return sendJson(res, 404, { error: "Task not found" });
+    const send = startSse(res);
+    send("init", { task: serializeBgTask(task), history: task.buffer });
+    task.subscribers.add(send);
+    req.on("close", () => {
+      task.subscribers.delete(send);
+    });
+    return;
+  }
+
+  if (req.method === "POST" && pathname.startsWith("/api/tasks/") && pathname.endsWith("/input")) {
+    const id = pathname.split("/")[3];
+    const task = bgTasks.get(id);
+    if (!task) return sendJson(res, 404, { error: "Task not found" });
+    if (task.status !== "running") return sendJson(res, 400, { error: "Task is not running" });
+    const body = await readJson(req);
+    const input = String(body.input ?? "");
+    try {
+      task.child.stdin.write(input.endsWith("\n") ? input : input + "\n");
+      return sendJson(res, 200, { ok: true });
+    } catch (err) {
+      return sendJson(res, 500, { error: err.message });
+    }
+  }
+
+  if (req.method === "POST" && pathname.startsWith("/api/tasks/") && pathname.endsWith("/kill")) {
+    const id = pathname.split("/")[3];
+    const task = bgTasks.get(id);
+    if (task) {
+      try { task.child.kill(); } catch {}
+      task.status = "killed";
+      return sendJson(res, 200, { ok: true });
+    }
+    const job = activeJobs.get(id);
+    if (job) {
+      try { job.kill(); } catch {}
+      activeJobs.delete(id);
+      return sendJson(res, 200, { ok: true });
+    }
+    return sendJson(res, 404, { error: "Task not found" });
+  }
+
+  if (req.method === "GET" && pathname === "/api/fs/list") {
+    const reqDir = url.searchParams.get("dir") || path.join(os.homedir(), "Documents", "Craft Anything");
+    const targetDir = path.resolve(reqDir);
+    if (!fs.existsSync(targetDir)) return sendJson(res, 404, { error: "Directory not found" });
+    const stat = fs.statSync(targetDir);
+    if (!stat.isDirectory()) return sendJson(res, 400, { error: "Not a directory" });
+    const entries = fs.readdirSync(targetDir, { withFileTypes: true })
+      .filter((d) => !["node_modules", ".git", "target"].includes(d.name))
+      .map((d) => ({
+        name: d.name,
+        path: path.join(targetDir, d.name),
+        isDir: d.isDirectory(),
+      }))
+      .sort((a, b) => (a.isDir === b.isDir ? a.name.localeCompare(b.name) : a.isDir ? -1 : 1));
+    return sendJson(res, 200, { ok: true, dir: targetDir, parent: path.dirname(targetDir), entries });
+  }
+
+  if (req.method === "GET" && pathname === "/api/fs/read") {
+    const filePath = url.searchParams.get("path");
+    if (!filePath || !fs.existsSync(filePath)) return sendJson(res, 404, { error: "File not found" });
+    const stat = fs.statSync(filePath);
+    if (stat.isDirectory()) return sendJson(res, 400, { error: "Path is a directory" });
+    if (stat.size > 512 * 1024) return sendJson(res, 413, { error: "File too large (>512KB)" });
+    const content = fs.readFileSync(filePath, "utf8");
+    return sendJson(res, 200, { ok: true, path: filePath, name: path.basename(filePath), content });
+  }
+
+  if (req.method === "POST" && pathname === "/api/fs/write") {
+    const body = await readJson(req);
+    if (!body.path) return sendJson(res, 400, { error: "path is required" });
+    fs.writeFileSync(String(body.path), String(body.content ?? ""), "utf8");
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === "GET" && pathname === "/api/fs/raw") {
+    const filePath = url.searchParams.get("path");
+    if (!filePath || !fs.existsSync(filePath)) { res.writeHead(404); res.end("Not found"); return; }
+    const ext = path.extname(filePath).toLowerCase();
+    const imgMimes = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml" };
+    res.writeHead(200, { "Content-Type": imgMimes[ext] || "application/octet-stream", "Cache-Control": "no-store" });
+    fs.createReadStream(filePath).pipe(res);
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/fs/save-upload") {
+    const body = await readJson(req);
+    const dataUrl = String(body.dataUrl || "");
+    const m = dataUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (!m) return sendJson(res, 400, { error: "Invalid image dataUrl" });
+    const extMap = { "image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp", "image/svg+xml": ".svg" };
+    const ext = extMap[m[1]] || ".png";
+    const safeName = String(body.name || "pasted-image").replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\.[a-zA-Z0-9]+$/, "") + ext;
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    const outPath = path.join(UPLOAD_DIR, `${Date.now()}-${safeName}`);
+    fs.writeFileSync(outPath, Buffer.from(m[2], "base64"));
+    return sendJson(res, 200, { ok: true, path: outPath, name: safeName, url: `/api/fs/raw?path=${encodeURIComponent(outPath)}` });
+  }
+
+  if (req.method === "POST" && pathname === "/api/fs/upload-file") {
+    const body = await readJson(req);
+    const dataUrl = String(body.dataUrl || "");
+    const m = dataUrl.match(/^data:[^;]*;base64,(.+)$/);
+    if (!m) return sendJson(res, 400, { error: "Invalid file dataUrl" });
+    const safeName = String(body.name || "uploaded-file").replace(/[^a-zA-Z0-9._-]/g, "_");
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+    const outPath = path.join(UPLOAD_DIR, `${Date.now()}-${safeName}`);
+    fs.writeFileSync(outPath, Buffer.from(m[1], "base64"));
+    return sendJson(res, 200, { ok: true, path: outPath, name: safeName });
+  }
+
+  if (req.method === "GET" && pathname === "/api/browser-proxy") {
+    const targetUrl = url.searchParams.get("url");
+    if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+      res.writeHead(400, { "Content-Type": "text/plain" });
+      res.end("Invalid URL (must start with http:// or https://)");
+      return;
+    }
+    try {
+      const upstream = await fetch(targetUrl, {
+        headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/125.0 Safari/537.36" },
+        redirect: "follow",
+      });
+      const contentType = upstream.headers.get("content-type") || "text/html; charset=utf-8";
+      if (contentType.includes("text/html")) {
+        let html = await upstream.text();
+        const baseTag = `<base href="${upstream.url.replace(/"/g, "&quot;")}" target="_self">`;
+        if (/<head[^>]*>/i.test(html)) {
+          html = html.replace(/<head[^>]*>/i, (m) => `${m}\n${baseTag}`);
+        } else {
+          html = baseTag + html;
+        }
+        res.writeHead(upstream.status, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(html);
+      } else {
+        const buf = Buffer.from(await upstream.arrayBuffer());
+        res.writeHead(upstream.status, { "Content-Type": contentType });
+        res.end(buf);
+      }
+    } catch (err) {
+      res.writeHead(502, { "Content-Type": "text/html; charset=utf-8" });
+      res.end(`<div style="font-family:sans-serif;padding:24px;color:#b91c1c;"><h3>Could not load page in-app</h3><p>${err.message}</p></div>`);
+    }
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/open-external") {
+    const body = await readJson(req);
+    const target = String(body.target || "").trim();
+    if (!target) return sendJson(res, 400, { error: "target is required" });
+    if (process.platform === "win32") {
+      spawn("cmd", ["/c", "start", "", target], { windowsHide: true, detached: true, stdio: "ignore" }).unref();
+    } else if (process.platform === "darwin") {
+      spawn("open", [target], { detached: true, stdio: "ignore" }).unref();
+    } else {
+      spawn("xdg-open", [target], { detached: true, stdio: "ignore" }).unref();
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  sendJson(res, 404, { error: "Not found" });
+}
+
+const server = http.createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, `http://${HOST}:${PORT}`);
+    if (url.pathname.startsWith("/api/")) {
+      await handleApi(req, res, url);
+      return;
+    }
+    if (url.pathname.startsWith("/preview/")) {
+      // /preview/<base64url(projectDir)>/<file>
+      const parts = url.pathname.slice("/preview/".length).split("/");
+      const encodedRoot = parts.shift();
+      const projectDir = Buffer.from(encodedRoot, "base64url").toString("utf8");
+      const candidates = [
+        path.join(projectDir, "app", "dist"),
+        path.join(projectDir, "app", "build"),
+        path.join(projectDir, "app", "out"),
+        path.join(projectDir, "app", "public"),
+        path.join(projectDir, "app", "src"),
+        path.join(projectDir, "app"),
+        path.join(projectDir, "dist"),
+        projectDir,
+      ];
+      const serveRoot = candidates.find((dir) => fs.existsSync(path.join(dir, "index.html"))) || path.join(projectDir, "app");
+      const rel = parts.join("/") || "index.html";
+      const target = path.normalize(path.join(serveRoot, rel));
+      if (!target.startsWith(path.normalize(serveRoot)) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+        res.writeHead(404); res.end(`Preview file not found in ${serveRoot}`); return;
+      }
+      const ext = path.extname(target).toLowerCase();
+      res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream", "Cache-Control": "no-store" });
+      fs.createReadStream(target).pipe(res);
+      return;
+    }
+    const relPath = url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, "");
+    const safePath = path.normalize(path.join(PUBLIC_DIR, relPath));
+    if (!safePath.startsWith(PUBLIC_DIR)) { res.writeHead(403); res.end("Forbidden"); return; }
+    if (!fs.existsSync(safePath) || fs.statSync(safePath).isDirectory()) { res.writeHead(404); res.end("Not found"); return; }
+    const ext = path.extname(safePath).toLowerCase();
+    res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream", "Cache-Control": "no-store" });
+    fs.createReadStream(safePath).pipe(res);
+  } catch (err) {
+    if (!res.headersSent) sendJson(res, 500, { error: err.message || "Internal server error" });
+    else res.end();
+  }
+});
+
+server.listen(PORT, HOST, () => {
+  console.log(`Craft Anything Studio listening at http://${HOST}:${PORT}/`);
+  console.log(`Using CLI: ${CLI_PATH || "NOT FOUND"}`);
+});

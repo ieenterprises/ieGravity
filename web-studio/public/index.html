@@ -1,0 +1,1120 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ieGravity</title>
+  <link rel="icon" type="image/png" href="/logo.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Global App Title Bar -->
+  <header class="app-titlebar">
+    <div class="titlebar-left">
+      <img src="/logo.png" alt="ieGravity logo" class="app-logo-img" />
+      <span class="app-name">ieGravity</span>
+      <span id="titlebar-target-pill" class="titlebar-target-pill hidden"></span>
+    </div>
+    <div class="titlebar-right">
+      <button id="titlebar-mode-pill" class="titlebar-pill" title="Toggle Clean room / Deep mode">
+        <span id="titlebar-mode-icon">🛡</span>
+        <span id="titlebar-mode-label">Clean room</span>
+        <span class="mini-switch" id="titlebar-mini-switch"><span></span></span>
+      </button>
+
+      <div id="titlebar-adv-controls" class="titlebar-adv-controls hidden">
+        <button id="titlebar-ai-pill" class="titlebar-select-pill" title="Configure AI backend">
+          <span id="titlebar-ai-label">AI · None</span>
+          <span>⌄</span>
+        </button>
+        <div class="segmented small-seg" id="titlebar-ui-seg">
+          <button class="seg-btn active" data-ui-mode="simple">Simple</button>
+          <button class="seg-btn" data-ui-mode="advanced">Advanced</button>
+        </div>
+        <button id="titlebar-settings-icon" class="icon-btn" title="Settings">⚙</button>
+      </div>
+
+      <button id="titlebar-ag-pane-btn" class="titlebar-pill" title="Toggle Antigravity Workspace (Terminal, Browser, Tasks)">
+        <span>⊞</span>
+        <span>Workspace</span>
+      </button>
+      <button id="titlebar-help-btn" class="icon-btn" title="Help & Updates">?</button>
+    </div>
+  </header>
+
+  <!-- Add Context Popover (triggered by + in any chat input) -->
+  <div id="ctx-popover" class="popover ctx-popover hidden">
+    <div class="ctx-header">Add Context</div>
+    <button class="popover-item" data-ctx-action="files"><span>📎 Files</span></button>
+    <button class="popover-item" data-ctx-action="folder"><span>📁 Folder</span></button>
+    <button class="popover-item" data-ctx-action="mentions"><span>@ Mentions</span></button>
+    <button class="popover-item" data-ctx-action="actions"><span>☑ Actions</span></button>
+    <button class="popover-item" data-ctx-action="browser"><span>🌐 Browser</span></button>
+    <button class="popover-item" data-ctx-action="drive"><span>△ Drive</span><span class="text-link">Set up</span></button>
+  </div>
+
+  <!-- Projects Settings / Filter Popover -->
+  <div id="proj-settings-popover" class="popover proj-settings-popover hidden">
+    <div class="pset-row">
+      <span>Group By</span>
+      <select id="pset-groupby" class="pset-select">
+        <option value="project">Project</option>
+        <option value="repo">Repo</option>
+        <option value="environment">Environment</option>
+        <option value="status">Status</option>
+        <option value="none">None</option>
+      </select>
+    </div>
+    <div class="pset-row">
+      <span>Sort By</span>
+      <select id="pset-sortby" class="pset-select">
+        <option value="manual">Manual Order</option>
+        <option value="updated">Last Updated</option>
+        <option value="prompt">Last Prompt</option>
+      </select>
+    </div>
+    <div class="pset-row">
+      <span>Archived Only</span>
+      <label class="switch"><input id="pset-archived" type="checkbox" /><span class="slider"></span></label>
+    </div>
+    <details class="pset-advanced">
+      <summary>Advanced</summary>
+      <div class="pset-row mt-6">
+        <span>Last Activity</span>
+        <select class="pset-select"><option>Any time</option><option>Today</option><option>This week</option></select>
+      </div>
+      <div class="pset-row">
+        <span>Environment</span>
+        <select class="pset-select"><option>All</option><option>This Computer</option><option>Remote</option></select>
+      </div>
+      <div class="pset-row">
+        <span>Show Automations</span>
+        <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
+      </div>
+      <div class="pset-row">
+        <span>Show Plugins</span>
+        <label class="switch"><input type="checkbox" checked /><span class="slider"></span></label>
+      </div>
+      <div class="pset-row">
+        <span>Subtitle: Worktree</span>
+        <label class="switch"><input type="checkbox" /><span class="slider"></span></label>
+      </div>
+      <div class="pset-row">
+        <span>Decorations: Pull Requests</span>
+        <label class="switch"><input type="checkbox" /><span class="slider"></span></label>
+      </div>
+      <div class="pset-row">
+        <span>Auto Pin</span>
+        <label class="switch"><input type="checkbox" /><span class="slider"></span></label>
+      </div>
+      <button id="pset-mark-read" type="button" class="popover-item mt-6"><span>Mark All as Read</span></button>
+    </details>
+  </div>
+
+  <!-- Help / Check for Updates Popover -->
+  <div id="help-popover" class="popover hidden">
+    <button id="check-updates-btn" class="popover-item">Check for Updates…</button>
+  </div>
+
+  <!-- AI Backend Dropdown Popover -->
+  <div id="ai-popover" class="popover ai-popover hidden">
+    <div id="ai-popover-items">
+      <button class="popover-item active" data-ai-choice="">
+        <span>No AI (built-in engines only)</span>
+        <span class="ai-pop-check">✓</span>
+      </button>
+    </div>
+    <div class="popover-divider"></div>
+    <button id="ai-setup-brain-btn" class="popover-item">Set up a brain...</button>
+  </div>
+
+  <!-- Standard Shell (Make / Work / Look Inside) -->
+  <div id="main-shell" class="app-shell">
+    <aside id="main-sidebar" class="sidebar">
+      <div class="sidebar-top-row">
+        <span></span>
+        <button id="collapse-sidebar-btn" class="icon-btn small-icon" title="Collapse sidebar">‹</button>
+      </div>
+
+      <button id="new-project-btn" class="btn-sidebar-primary" title="New project"><span>+</span><span class="btn-label"> New project</span></button>
+
+      <button id="open-plugins-btn" class="nav-item">
+        <span class="nav-icon">🧩</span>
+        <span>Plugins</span>
+      </button>
+
+      <button id="open-workbench-btn" class="nav-item hidden">
+        <span class="nav-icon">🔬</span>
+        <span>Workbench</span>
+      </button>
+
+      <div class="projects-header">
+        <span>Projects</span>
+        <div class="projects-header-actions">
+          <button id="create-project-folder-btn" class="icon-btn small-icon" title="Create New Project">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
+          </button>
+          <button id="projects-settings-btn" class="icon-btn small-icon" title="Projects settings">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          </button>
+          <button id="refresh-projects-btn" class="icon-btn small-icon" title="Refresh projects">↻</button>
+        </div>
+      </div>
+      <div id="projects-list" class="projects-list">
+        <div class="sidebar-empty">Nothing made yet. What you make shows up here.</div>
+      </div>
+
+      <div class="sidebar-footer">
+        <button id="open-settings-btn" class="nav-item full-width">
+          <span class="nav-icon">⚙</span>
+          <span>Settings</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="workspace">
+      <div class="workspace-topbar">
+        <div class="segmented" id="main-nav-seg">
+          <button class="seg-btn active" data-main-view="make">Make my own version</button>
+          <button class="seg-btn" data-main-view="work">Work on my project</button>
+          <button class="seg-btn" data-main-view="look">Just look inside</button>
+        </div>
+        <div class="mode-seg-wrap">
+          <span class="mode-label">Mode</span>
+          <div class="segmented" id="workspace-ui-seg">
+            <button class="seg-btn active" data-ui-mode="simple">Simple</button>
+            <button class="seg-btn" data-ui-mode="advanced">Advanced</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- VIEW 1: Make my own version -->
+      <section id="view-make" class="main-view active">
+        <div class="page-container">
+          <h1 class="page-title">What do you want to make?</h1>
+          <p class="page-subtitle">Choose what to recreate, say what you want, then press Start.</p>
+
+          <div class="wizard-card">
+            <div class="step-heading">
+              <span class="step-num">1</span>
+              <span>What do you want to recreate?</span>
+            </div>
+
+            <div class="recreate-grid" id="recreate-grid">
+              <button type="button" class="choice-card" data-kind="website">
+                <span class="choice-icon">🌐</span>
+                <span class="choice-title">A website</span>
+                <span class="choice-check">✓</span>
+              </button>
+              <button type="button" class="choice-card" data-kind="app">
+                <span class="choice-icon">🗔</span>
+                <span class="choice-title">An app</span>
+                <span class="choice-check">✓</span>
+              </button>
+              <button type="button" class="choice-card" data-kind="game">
+                <span class="choice-icon">🧩</span>
+                <span class="choice-title">A game</span>
+                <span class="choice-check">✓</span>
+              </button>
+              <button type="button" class="choice-card active" data-kind="fresh">
+                <span class="choice-icon">✨</span>
+                <span class="choice-title">Start fresh</span>
+                <span class="choice-check">✓</span>
+              </button>
+            </div>
+
+            <!-- Dynamic target input based on selection -->
+            <div id="make-website-box" class="target-subbox hidden">
+              <label class="subbox-label" for="make-website-url">Type the website's address:</label>
+              <input id="make-website-url" type="text" class="subbox-input" placeholder="example.com" />
+            </div>
+
+            <div id="make-file-box" class="target-subbox hidden">
+              <label class="subbox-label" id="make-file-label">Attach file from your PC:</label>
+              <div class="file-attach-row">
+                <input id="make-file-input" type="file" hidden />
+                <button id="make-file-pick-btn" type="button" class="btn-outline">📁 Choose file from PC…</button>
+                <span id="make-file-name" class="attached-file-pill hidden"></span>
+              </div>
+            </div>
+
+            <div class="closeness-label">
+              <strong>How closely may Craft Anything look at it?</strong>
+              <span>For everything you make, like the switch in the title bar.</span>
+            </div>
+
+            <div class="closeness-grid">
+              <button type="button" class="closeness-card active" data-closeness="clean-room">
+                <div class="closeness-icon">🛡</div>
+                <div class="closeness-text">
+                  <div class="closeness-title">Clean room</div>
+                  <div class="closeness-desc">Nothing inside it is read; Craft Anything works from what you can see. Your version gets its own art.</div>
+                </div>
+                <span class="choice-check">✓</span>
+              </button>
+              <button type="button" class="closeness-card" data-closeness="deep">
+                <div class="closeness-icon">🔬</div>
+                <div class="closeness-text">
+                  <div class="closeness-title">Deep</div>
+                  <div class="closeness-desc">Craft Anything reads its code and files with every tool it has. For your private use.</div>
+                </div>
+                <span class="choice-check">✓</span>
+              </button>
+            </div>
+
+            <div class="tiny-note">This applies once you choose something to recreate above.</div>
+
+            <div class="step-heading mt-18">
+              <span class="step-num">2</span>
+              <span>Say what you want</span>
+            </div>
+
+            <div class="prompt-box unified-chat-box">
+              <textarea id="make-prompt" rows="3" placeholder="For example: a website for my bakery"></textarea>
+              <div class="prompt-box-footer">
+                <div class="prompt-footer-left">
+                  <button type="button" class="icon-btn small-icon ctx-plus-btn" data-ctx-target="make-prompt" title="Add Context">+</button>
+                  <span class="prompt-hint">Enter to send · Shift+Enter for a new line</span>
+                </div>
+                <button id="make-send-icon-btn" type="button" class="icon-btn small-icon" title="Start">➤</button>
+              </div>
+            </div>
+            <div class="chat-controls-bar">
+              <div class="chat-ctrl-group">
+                <div class="segmented small-seg" data-chat-mode="make">
+                  <button type="button" class="seg-btn active" data-val="change">Change it</button>
+                  <button type="button" class="seg-btn" data-val="ask">Just ask</button>
+                </div>
+                <span class="prompt-hint">or start with /btw t...</span>
+              </div>
+              <div class="chat-ctrl-group">
+                <span class="prompt-hint">Builder's questions:</span>
+                <div class="segmented small-seg" data-setting-seg="builderQuestions">
+                  <button type="button" class="seg-btn" data-val="ask">Ask me</button>
+                  <button type="button" class="seg-btn active" data-val="decide">Decide yourself</button>
+                </div>
+                <button type="button" class="text-link-btn" data-open-safety="true">Approvals</button>
+              </div>
+            </div>
+
+            <div class="ideas-row">
+              <span class="ideas-label">Ideas:</span>
+              <button type="button" class="idea-chip" data-idea="A website for my bakery">A website for my bakery</button>
+              <button type="button" class="idea-chip" data-idea="A simple snake game">A simple snake game</button>
+            </div>
+
+            <div id="make-ai-warning" class="ai-warning-row">
+              <span>⚠ Building needs a coding agent such as Claude Code, or an AI with an API key.</span>
+              <button type="button" class="text-link-btn" data-open-ai="true">Set one up</button>
+            </div>
+
+            <div class="wizard-footer">
+              <div class="save-location">
+                <div>📁 Saved in <span id="make-save-path">a new folder in C:\Users\hp\Documents\Craft Anything</span></div>
+                <button id="make-choose-folder-btn" type="button" class="text-link-btn">Choose a folder…</button>
+              </div>
+            </div>
+
+            <div id="make-output-card" class="output-card hidden">
+              <div class="output-card-header">
+                <span id="make-output-title">Build Progress</span>
+                <button id="make-stop-btn" type="button" class="btn-outline small hidden">Stop</button>
+              </div>
+              <pre id="make-output-log" class="log-box"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: Work on my project -->
+      <section id="view-work" class="main-view">
+        <div class="page-container">
+          <h1 class="page-title">Work on a project you already have</h1>
+          <p class="page-subtitle">Pick its folder, say what you want, then press Start.</p>
+
+          <div class="wizard-card">
+            <div class="step-heading">
+              <span class="step-num">1</span>
+              <span>Where is your project?</span>
+            </div>
+
+            <button id="work-folder-btn" type="button" class="folder-picker-box">
+              <span>📁</span>
+              <span id="work-folder-label">Choose your project's folder…</span>
+            </button>
+
+            <div class="step-heading mt-18">
+              <span class="step-num">2</span>
+              <span>Say what you want</span>
+            </div>
+
+            <div class="prompt-box unified-chat-box">
+              <textarea id="work-prompt" rows="3" placeholder="For example: add a dark mode"></textarea>
+              <div class="prompt-box-footer">
+                <div class="prompt-footer-left">
+                  <button type="button" class="icon-btn small-icon ctx-plus-btn" data-ctx-target="work-prompt" title="Add Context">+</button>
+                  <span class="prompt-hint">Enter to send · Shift+Enter for a new line</span>
+                </div>
+                <button id="work-send-icon-btn" type="button" class="icon-btn small-icon" title="Start">➤</button>
+              </div>
+            </div>
+            <div class="chat-controls-bar">
+              <div class="chat-ctrl-group">
+                <div class="segmented small-seg" data-chat-mode="work">
+                  <button type="button" class="seg-btn active" data-val="change">Change it</button>
+                  <button type="button" class="seg-btn" data-val="ask">Just ask</button>
+                </div>
+                <span class="prompt-hint">or start with /btw t...</span>
+              </div>
+              <div class="chat-ctrl-group">
+                <span class="prompt-hint">Builder's questions:</span>
+                <div class="segmented small-seg" data-setting-seg="builderQuestions">
+                  <button type="button" class="seg-btn" data-val="ask">Ask me</button>
+                  <button type="button" class="seg-btn active" data-val="decide">Decide yourself</button>
+                </div>
+                <button type="button" class="text-link-btn" data-open-safety="true">Approvals</button>
+              </div>
+            </div>
+
+            <div class="wizard-footer mt-12">
+              <div id="work-ai-warning" class="ai-warning-row">
+                <span>⚠ Building needs a coding agent such as Claude Code, or an AI with an API key.</span>
+                <button type="button" class="text-link-btn" data-open-ai="true">Set one up</button>
+              </div>
+            </div>
+
+            <div id="work-output-card" class="output-card hidden">
+              <div class="output-card-header"><span>Project Progress</span></div>
+              <pre id="work-output-log" class="log-box"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 3: Just look inside -->
+      <section id="view-look" class="main-view">
+        <div class="page-container">
+          <h1 class="page-title">What do you want to look inside?</h1>
+          <p class="page-subtitle">We only read it; nothing runs. Every answer shows how sure we are.</p>
+
+          <!-- Clean room gate -->
+          <div id="look-cleanroom-gate" class="wizard-card gate-card">
+            <div class="gate-icon">🛡</div>
+            <div class="gate-title">Looking inside needs Deep mode</div>
+            <div class="gate-desc">Clean room never reads the original's code, files or page source. Deep mode reads them with every tool Craft Anything has.</div>
+            <button id="turn-on-deep-btn" type="button" class="btn-dark">🔬 Turn on Deep mode</button>
+          </div>
+
+          <!-- Deep mode active: 3 split cards -->
+          <div id="look-deep-panel" class="wizard-card hidden">
+            <div class="look-cards-stack">
+              <button id="look-card-app" type="button" class="look-option-card">
+                <span class="choice-icon">🗔</span>
+                <div>
+                  <div class="setting-label">An app or a file</div>
+                  <div class="setting-desc">See how a program works: what it does, what it talks to, what's inside.</div>
+                </div>
+              </button>
+              <button id="look-card-website" type="button" class="look-option-card">
+                <span class="choice-icon">🌐</span>
+                <div>
+                  <div class="setting-label">A website</div>
+                  <div class="setting-desc">See how a page is built: its layout, styles, scripts and the requests it makes.</div>
+                </div>
+              </button>
+              <button id="look-card-game" type="button" class="look-option-card">
+                <span class="choice-icon">📦</span>
+                <div>
+                  <div class="setting-label">A game's files</div>
+                  <div class="setting-desc">See what a game packs, and save its pictures as PNG files.</div>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Game files view -->
+          <div id="look-game-view" class="hidden">
+            <h1 class="page-title">Game files</h1>
+            <p class="page-subtitle">See what a game packs and save its pictures as PNG files. Only for games you made, or whose owner lets you.</p>
+            <div class="inline-actions mb-14">
+              <button id="look-game-pick-btn" type="button" class="btn-dark">📁 Pick a game's folder</button>
+              <span id="look-game-path" class="setting-desc"></span>
+            </div>
+            <div id="look-game-status" class="wizard-card hidden"></div>
+          </div>
+
+          <!-- Look Inside Study / Website Inspector View -->
+          <div id="look-study-view" class="project-layout hidden" style="min-height:540px;border:1px solid var(--border-subtle);border-radius:14px;overflow:hidden;">
+            <div class="project-center">
+              <div id="look-study-feed" class="project-feed"></div>
+              <div class="project-composer-wrap">
+                <form id="look-study-form" class="prompt-box unified-chat-box">
+                  <textarea id="look-study-input" rows="2" placeholder='Ask anything, e.g. "What does this program do?"'></textarea>
+                  <div class="prompt-box-footer">
+                    <div class="prompt-footer-left">
+                      <button type="button" class="icon-btn small-icon ctx-plus-btn" data-ctx-target="look-study-input" title="Add Context">+</button>
+                      <span class="prompt-hint">Enter to send · Shift+Enter for a new line</span>
+                    </div>
+                    <button id="look-study-send" type="submit" class="icon-btn small-icon" title="Send">➤</button>
+                  </div>
+                </form>
+              </div>
+            </div>
+            <aside class="project-right-panel">
+              <div class="proj-head-card">
+                <div class="proj-head-top">
+                  <div class="proj-icon-box">◫</div>
+                  <div>
+                    <div id="look-side-name" class="proj-panel-name">Target</div>
+                    <div id="look-side-sub" class="setting-desc">Inspecting</div>
+                  </div>
+                </div>
+                <div class="inline-actions mt-10">
+                  <span class="re-pill worked">Deep</span>
+                  <button id="look-back-cards-btn" type="button" class="btn-outline small">← Change</button>
+                </div>
+              </div>
+              <div class="proj-side-card">
+                <div class="proj-card-title">Try asking</div>
+                <div class="try-asking-list">
+                  <button type="button" class="try-ask-btn" data-ask="What does this program do?">What does this program do?</button>
+                  <button type="button" class="try-ask-btn" data-ask="What does it send over the internet?">What does it send over the internet?</button>
+                  <button type="button" class="try-ask-btn" data-ask="Is it safe to run?">Is it safe to run?</button>
+                  <button type="button" class="try-ask-btn" data-ask="Which files does it read or write?">Which files does it read or write?</button>
+                </div>
+              </div>
+              <div class="proj-side-card">
+                <div class="inline-actions">
+                  <label class="switch"><input id="look-explain-new" type="checkbox" checked /><span class="slider"></span></label>
+                  <span class="setting-label" style="font-size:13px;">Explain like I'm new</span>
+                </div>
+                <button id="look-export-report-btn" type="button" class="btn-outline full-width mt-10">⬇ Export a report</button>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 4: Active Project View (Center Chat + Right Project Sidebar in Studio Light) -->
+      <section id="view-project" class="main-view project-view">
+        <div class="project-layout">
+          <div class="project-center">
+            <div id="proj-feed" class="project-feed"></div>
+
+            <div class="project-composer-wrap">
+              <form id="proj-chat-form" class="prompt-box unified-chat-box">
+                <textarea id="proj-chat-input" rows="2" placeholder='Ask for a change, e.g. "make it faster" or "add a high-score table"'></textarea>
+                <div class="prompt-box-footer">
+                  <div class="prompt-footer-left">
+                    <button type="button" class="icon-btn small-icon ctx-plus-btn" data-ctx-target="proj-chat-input" title="Add Context">+</button>
+                    <span class="prompt-hint">Enter to send · Shift+Enter for a new line</span>
+                  </div>
+                  <button id="proj-stop-btn" type="button" class="btn-outline small hidden" title="Stop running task">■ Stop</button>
+                  <button id="proj-send-btn" type="submit" class="icon-btn small-icon" title="Send">➤</button>
+                </div>
+              </form>
+              <div class="chat-controls-bar">
+                <div class="chat-ctrl-group">
+                  <div class="segmented small-seg" id="proj-action-mode">
+                    <button type="button" class="seg-btn active" data-val="auto" title="Smart mode: chats on greetings/questions, builds on edit requests">Auto</button>
+                    <button type="button" class="seg-btn" data-val="change">Change it</button>
+                    <button type="button" class="seg-btn" data-val="ask">Just ask</button>
+                  </div>
+                  <span class="prompt-hint">or start with /btw t...</span>
+                </div>
+                <div class="chat-ctrl-group">
+                  <span class="prompt-hint">Builder's questions:</span>
+                  <div class="segmented small-seg" data-setting-seg="builderQuestions">
+                    <button type="button" class="seg-btn" data-val="ask">Ask me</button>
+                    <button type="button" class="seg-btn active" data-val="decide">Decide yourself</button>
+                  </div>
+                  <button type="button" class="text-link-btn" data-open-safety="true">Approvals</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Project Side Panel -->
+          <aside id="project-right-panel" class="project-right-panel">
+            <div class="proj-head-card">
+              <div class="proj-head-top" style="justify-content:space-between;">
+                <div class="proj-head-info" style="display:flex; align-items:center; gap:10px; min-width:0;">
+                  <div class="proj-icon-box">🧩</div>
+                  <div>
+                    <div id="proj-panel-name" class="proj-panel-name">Project</div>
+                    <span id="proj-panel-status" class="proj-status-pill">Working</span>
+                  </div>
+                </div>
+                <button id="collapse-right-panel-btn" type="button" class="icon-btn small-icon" title="Collapse Project Panel">›</button>
+              </div>
+              <button id="proj-open-result-btn" type="button" class="btn-dark full-width mt-10" title="Open / Preview"><span class="pr-icon">▶</span><span class="pr-label"> Open / Preview</span></button>
+              <button id="proj-panel-stop-btn" type="button" class="btn-outline full-width mt-6 hidden" title="Stop / Cancel"><span class="pr-icon">■</span><span class="pr-label"> Stop / Cancel</span></button>
+            </div>
+
+            <div class="proj-side-card proj-card-progress">
+              <div class="proj-card-title">Progress</div>
+              <div class="proj-steps-list" id="proj-steps-list">
+                <div class="proj-step" data-step="study"><span class="pstep-dot">✓</span><span class="pstep-name">Study</span><span class="pstep-state">Pending</span></div>
+                <div class="proj-step" data-step="build"><span class="pstep-dot">✓</span><span class="pstep-name">Build</span><span class="pstep-state">Pending</span></div>
+                <div class="proj-step" data-step="check"><span class="pstep-dot">✓</span><span class="pstep-name">Check</span><span class="pstep-state">Pending</span></div>
+                <div class="proj-step" data-step="ready"><span class="pstep-dot">✓</span><span class="pstep-name">Ready</span><span class="pstep-state">Pending</span></div>
+              </div>
+            </div>
+
+            <div class="proj-side-card proj-card-assets">
+              <div class="proj-card-title">Generated assets</div>
+              <div class="inline-actions mt-6">
+                <label class="switch"><input id="proj-gen-assets" type="checkbox" /><span class="slider"></span></label>
+                <span class="setting-label" style="font-size:13px;">Generate custom pictures and models</span>
+              </div>
+              <div class="setting-desc mt-6">Made with fal.ai and paid from your account: about $0.65 a 3D model, about $0.15 a picture. Off, the project is built without them.</div>
+            </div>
+
+            <div class="proj-side-card proj-card-actions">
+              <div class="proj-action-row"><span class="setting-label" style="font-size:13px;">📎 Add pictures of the original</span></div>
+              <div class="setting-desc mb-10">None yet. Screenshots help it look right.</div>
+              <button id="proj-open-folder-btn" type="button" class="proj-menu-btn" title="Open folder"><span class="pr-icon">📁</span><span class="pr-label"> Open folder</span></button>
+              <button id="proj-pin-btn" type="button" class="proj-menu-btn" title="Pin this build"><span class="pr-icon">📌</span><span class="pr-label"> Pin this build</span></button>
+              <button id="proj-rename-btn" type="button" class="proj-menu-btn" title="Rename"><span class="pr-icon">📄</span><span class="pr-label"> Rename</span></button>
+              <button id="proj-dup-btn" type="button" class="proj-menu-btn" title="Duplicate"><span class="pr-icon">⧉</span><span class="pr-label"> Duplicate</span></button>
+              <button id="proj-del-btn" type="button" class="proj-menu-btn danger" title="Delete the project"><span class="pr-icon">🗑</span><span class="pr-label"> Delete the project</span></button>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+
+    <!-- Draggable Split Resizer -->
+    <div id="ag-pane-resizer" class="ag-pane-resizer hidden" title="Drag to resize Workspace"></div>
+
+    <!-- Antigravity-style Right Workspace Split Pane (Tabs: Launcher, Terminal, Browser, Preview, Files, Tasks) -->
+    <aside id="ag-pane" class="ag-pane hidden">
+      <div class="ag-tabs-header">
+        <div id="ag-tabs-bar" class="ag-tabs-bar"></div>
+        <div class="ag-tabs-actions">
+          <button id="ag-new-tab-btn" type="button" class="icon-btn small-icon" title="New Tab">+</button>
+          <button id="ag-close-pane-btn" type="button" class="icon-btn small-icon" title="Close Workspace Pane">✕</button>
+        </div>
+      </div>
+      <div id="ag-tab-body" class="ag-tab-body"></div>
+    </aside>
+  </div>
+
+  <!-- WORKBENCH SHELL -->
+  <div id="workbench-shell" class="workbench-shell hidden">
+    <!-- Left Vertical Icon Rail -->
+    <aside class="wb-icon-rail">
+      <div class="wb-rail-top">
+        <button class="wb-rail-btn active" data-wb-rail="targets" title="Targets">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+        </button>
+        <button class="wb-rail-btn" data-wb-rail="functions" title="Functions">{ }</button>
+        <button class="wb-rail-btn" data-wb-rail="strings" title="Strings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M10 13l-2 2 2 2M14 13l2 2-2 2"/></svg>
+        </button>
+        <button class="wb-rail-btn" data-wb-rail="imports" title="Imports / Exports">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        </button>
+        <button class="wb-rail-btn" data-wb-rail="sections" title="Sections">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        </button>
+        <button class="wb-rail-btn" data-wb-rail="classes" title="Classes">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="6" r="3"/><circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M10.5 8.5L7.5 14.5M13.5 8.5l3 6M9 17h6"/></svg>
+        </button>
+        <button class="wb-rail-btn" data-wb-rail="modules" title="Modules">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        </button>
+        <button class="wb-rail-btn" data-wb-rail="resources" title="Resources">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <button class="wb-rail-btn" data-wb-rail="findings" title="Saved findings">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+        </button>
+      </div>
+      <div class="wb-rail-bottom">
+        <button class="wb-rail-btn" id="wb-projects-btn" title="Projects and builds">🔨</button>
+        <button class="wb-rail-btn" id="wb-search-btn" title="Search / Command Palette (Ctrl+K)">🔍</button>
+      </div>
+    </aside>
+
+    <!-- Left Dynamic Rail Panel -->
+    <section class="wb-findings-panel">
+      <!-- Targets Panel -->
+      <div id="wb-rail-targets" class="wb-rail-pane active">
+        <div class="wb-panel-header">
+          <span>Targets <span id="wb-targets-count" class="muted-label">0</span></span>
+          <button id="wb-add-target-btn" class="icon-btn small-icon" title="Add target">+</button>
+        </div>
+        <div id="wb-targets-list" class="wb-empty-center">
+          <div class="wb-empty-icon">⛁</div>
+          <div class="wb-empty-title">No targets</div>
+          <div class="wb-empty-desc">Open files, folders or apps; you can have several open at once.</div>
+        </div>
+      </div>
+
+      <!-- Generic Code/Symbol Rail Panels (Functions, Strings, etc.) -->
+      <div id="wb-rail-symbol" class="wb-rail-pane">
+        <div class="wb-panel-header">
+          <span id="wb-symbol-title">Functions</span>
+          <button id="wb-symbol-refresh" class="icon-btn small-icon" title="Refresh">↻</button>
+        </div>
+        <input id="wb-symbol-filter" type="text" placeholder="Filter..." class="mb-12" />
+        <div id="wb-symbol-body" class="wb-empty-center">
+          <div class="wb-empty-icon">📁</div>
+          <div class="wb-empty-title">Nothing open</div>
+          <div class="wb-empty-desc mb-12">Open a file or drop one here.</div>
+          <button id="wb-symbol-open-btn" type="button" class="btn-dark">📁 Open...</button>
+        </div>
+      </div>
+
+      <!-- Saved Findings Panel -->
+      <div id="wb-rail-findings" class="wb-rail-pane">
+        <div class="wb-panel-header">
+          <span>Saved findings <span id="wb-findings-count" class="muted-label">0</span></span>
+          <button id="wb-refresh-findings" class="icon-btn small-icon" title="Refresh">↻</button>
+        </div>
+        <div class="wb-filter-chips">
+          <button class="wb-chip active">Functions 0</button>
+          <button class="wb-chip">Strings 0</button>
+          <button class="wb-chip">Imports / Exports 0</button>
+          <button class="wb-chip">Call graph 0</button>
+          <button class="wb-chip">Decompiled 0</button>
+          <button class="wb-chip">Other 0</button>
+        </div>
+        <div id="wb-findings-body" class="wb-empty-center">
+          <div class="wb-empty-icon">↺</div>
+          <div class="wb-empty-title">No saved findings yet</div>
+          <div class="wb-empty-desc">What tools find is saved here; nothing runs again to show it.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Center Split (Top Viewer + Bottom Agent/Jobs/Log Console) -->
+    <section class="wb-center">
+      <div class="wb-viewer-tabs">
+        <button class="wb-vtab active" data-wb-vtab="pseudo">&lt;&gt; Pseudo-C</button>
+        <button class="wb-vtab" data-wb-vtab="disasm">⚙ Disassembly</button>
+        <button class="wb-vtab" data-wb-vtab="hex">01 Hex</button>
+        <button class="wb-vtab" data-wb-vtab="graph">☍ Graph</button>
+        <button class="wb-vtab" data-wb-vtab="source">📄 Source</button>
+        <button class="wb-vtab" data-wb-vtab="network">☍ Network</button>
+        <button class="wb-vtab" data-wb-vtab="result">📋 Result</button>
+      </div>
+
+      <div id="wb-viewer-body" class="wb-viewer-body">
+        <div id="wb-empty-open" class="wb-empty-center wide-empty">
+          <div class="wb-empty-circle">⌖</div>
+          <div class="wb-empty-title">Open something to start</div>
+          <div class="wb-empty-desc">A program, an app bundle, an APK, a JavaScript bundle, a folder... or drop it on the window.</div>
+          <div class="wb-open-actions">
+            <input id="wb-file-input" type="file" hidden />
+            <button id="wb-open-file-btn" type="button" class="btn-dark">📁 Open a file...</button>
+            <button id="wb-open-folder-btn" type="button" class="btn-outline">📁 Open a folder...</button>
+          </div>
+          <div class="wb-tip">Tip: press Ctrl/⌘ K to run any tool.</div>
+        </div>
+
+        <div id="wb-empty-result" class="wb-empty-center wide-empty hidden">
+          <div class="wb-empty-icon">📋</div>
+          <div class="wb-empty-title">No result yet</div>
+          <div class="wb-empty-desc">Run a tool from the command palette (Ctrl/⌘ K), or pick a finding in the Evidence panel.</div>
+        </div>
+
+        <pre id="wb-result-pre" class="log-box hidden" style="flex:1;max-height:none;"></pre>
+      </div>
+
+      <div class="wb-console">
+        <div class="wb-console-bar">
+          <div class="wb-console-tabs">
+            <button class="wb-ctab active" data-wb-ctab="agent">🤖 Agent</button>
+            <button class="wb-ctab" data-wb-ctab="jobs">📈 Jobs</button>
+            <button class="wb-ctab" data-wb-ctab="log">&gt;_ Log</button>
+          </div>
+          <span id="wb-console-status" class="wb-console-status">0 findings · Ready ⌄</span>
+        </div>
+
+        <!-- Console Tab: Agent -->
+        <div id="wb-cpane-agent" class="wb-cpane active">
+          <div id="wb-console-feed" class="wb-console-feed">
+            <div class="setting-desc">Ask the agent about this target. It cites evidence for every claim.</div>
+          </div>
+          <form id="wb-agent-form" class="wb-prompt-box unified-chat-box">
+            <textarea id="wb-agent-input" rows="2" placeholder="Ask the agent..."></textarea>
+            <div class="prompt-box-footer">
+              <div class="prompt-footer-left">
+                <button type="button" class="icon-btn small-icon ctx-plus-btn" data-ctx-target="wb-agent-input" title="Add Context">+</button>
+                <span class="prompt-hint">Enter to send · Shift+Enter for a new line</span>
+              </div>
+              <button id="wb-agent-stop" type="button" class="btn-outline small hidden" title="Stop">■ Stop</button>
+              <button id="wb-agent-send" type="submit" class="icon-btn small-icon" title="Send">➤</button>
+            </div>
+          </form>
+        </div>
+
+        <!-- Console Tab: Jobs -->
+        <div id="wb-cpane-jobs" class="wb-cpane">
+          <div id="wb-jobs-list" class="wb-console-feed">
+            <div class="setting-desc">No jobs yet. Long tasks show their progress here, and you can cancel them.</div>
+          </div>
+        </div>
+
+        <!-- Console Tab: Log -->
+        <div id="wb-cpane-log" class="wb-cpane">
+          <pre id="wb-log-feed" class="wb-console-feed mono-subtle"></pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Inspector Panel -->
+    <aside class="wb-inspector">
+      <div class="wb-inspector-tabs">
+        <button class="wb-itab active" data-wb-itab="inspector">🔍 Inspector</button>
+        <button class="wb-itab" data-wb-itab="evidence">🛡 Evidence</button>
+        <button class="wb-itab" data-wb-itab="unknowns">? Unknowns</button>
+      </div>
+
+      <div id="wb-ipane-inspector" class="wb-ipane active">
+        <div class="wb-empty-center">
+          <div class="wb-empty-icon">🔍</div>
+          <div class="wb-empty-title">Nothing selected</div>
+          <div class="wb-empty-desc">Details about the selected item appear here.</div>
+        </div>
+      </div>
+
+      <div id="wb-ipane-evidence" class="wb-ipane">
+        <div class="wb-subhead">Evidence ledger <span class="muted-label">0</span></div>
+        <div class="wb-empty-center">
+          <div class="wb-empty-icon">🛡</div>
+          <div class="wb-empty-title">No evidence yet</div>
+          <div class="wb-empty-desc">Every finding is saved here with how sure we are.</div>
+        </div>
+      </div>
+
+      <div id="wb-ipane-unknowns" class="wb-ipane">
+        <div class="wb-subhead">Open questions <span class="muted-label">0</span></div>
+        <div class="wb-empty-center">
+          <div class="wb-empty-icon">?</div>
+          <div class="wb-empty-title">No open questions</div>
+          <div class="wb-empty-desc">Things we couldn't establish yet are listed here, with what would settle them.</div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Command Palette (Ctrl/Cmd+K) -->
+  <div id="cmd-palette-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="cmd-palette">
+      <input id="cmd-palette-input" type="text" placeholder="Type a tool name to inspect (e.g. triage, web, elf, apk)..." />
+      <div id="cmd-palette-list" class="cmd-palette-list"></div>
+    </div>
+  </div>
+
+  <!-- Look at a website Modal -->
+  <div id="look-website-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="ghidra-modal" style="width:min(440px,92vw);">
+      <div class="ghidra-title mb-12">Look at a website</div>
+      <input id="look-modal-url" type="text" placeholder="https://example.com" />
+      <div class="ghidra-actions mt-16">
+        <button id="look-modal-open-btn" type="button" class="btn-dark">🌐 Open it</button>
+        <button id="look-modal-cancel-btn" type="button" class="btn-outline">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Get Ghidra for Deep mode Modal -->
+  <div id="ghidra-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="ghidra-modal">
+      <div class="ghidra-modal-head">
+        <div class="ghidra-icon-box">🔬</div>
+        <div>
+          <div class="ghidra-title">Get Ghidra for Deep mode</div>
+          <div class="setting-desc">Ghidra, a free reverse-engineering tool from the NSA, gives Deep mode richer decompiled code and types.</div>
+        </div>
+      </div>
+      <p class="ghidra-p">It isn't on this computer yet. Craft Anything can download Ghidra 12.2 and the Java runtime it needs (about 700 MB), check both against their publishers' checksums, and set them up in its own folder. Nothing else on your computer changes.</p>
+      <p class="ghidra-p">Without it, Deep mode uses Craft Anything's own decompiler, which is rougher.</p>
+      <div class="ghidra-actions">
+        <button id="ghidra-download-btn" type="button" class="btn-dark">⬇ Download and use Ghidra</button>
+        <button id="ghidra-have-btn" type="button" class="btn-outline">📁 I have Ghidra</button>
+        <button id="ghidra-notnow-btn" type="button" class="btn-outline">Not now</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="settings-modal">
+      <div class="settings-header">
+        <h2 id="settings-title">Settings</h2>
+        <button id="settings-close-btn" class="icon-close-btn" aria-label="Close settings">✕</button>
+      </div>
+
+      <div class="settings-body">
+        <aside class="settings-nav" aria-label="Settings categories">
+          <div class="settings-nav-top">
+            <button class="settings-tab active" data-settings-tab="general"><span class="stab-icon">⚙</span><span>General</span></button>
+            <button class="settings-tab" data-settings-tab="engines"><span class="stab-icon">◫</span><span>Engines</span></button>
+            <button class="settings-tab" data-settings-tab="ai"><span class="stab-icon">🤖</span><span>AI</span></button>
+            <button class="settings-tab" data-settings-tab="builds"><span class="stab-icon">🔨</span><span>Builds</span></button>
+            <button class="settings-tab" data-settings-tab="plugins"><span class="stab-icon">🧩</span><span>Plugins</span></button>
+            <button class="settings-tab" data-settings-tab="safety"><span class="stab-icon">🛡</span><span>Safety</span></button>
+          </div>
+          <div class="settings-nav-bottom">
+            <button class="settings-tab" data-settings-tab="about"><span class="stab-icon">ⓘ</span><span>About</span></button>
+          </div>
+        </aside>
+
+        <div class="settings-content">
+          <!-- TAB: General -->
+          <div id="stab-general" class="settings-pane active">
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">Mode</div>
+                <div class="setting-desc">Simple: say what you want and it's handled for you.<br />Advanced: every tool, the evidence and the logs.<br />Text bigger or smaller: Ctrl/⌘ + and Ctrl/⌘ -. Ctrl/⌘ 0 resets it.</div>
+              </div>
+              <div class="setting-control">
+                <div class="segmented" data-setting-seg="uiMode">
+                  <button class="seg-btn active" data-val="simple">Simple</button>
+                  <button class="seg-btn" data-val="advanced">Advanced</button>
+                </div>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">New projects go in</div>
+                <div id="projects-dir-display" class="setting-desc mono-subtle">C:\Users\hp\Documents\Craft Anything</div>
+              </div>
+              <div class="setting-control"><button id="change-projects-dir-btn" class="btn-outline">📁 Change...</button></div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">Also list projects from</div>
+                <div class="setting-desc">Folders of projects, and projects started in a folder you picked. Removing one only takes it off the list.</div>
+                <div id="extra-folders-list" class="extra-folders"></div>
+              </div>
+              <div class="setting-control"><button id="add-extra-folder-btn" class="btn-outline">+ Add a folder...</button></div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">When a folder you pick has files</div>
+                <div class="setting-desc">Whether they're the app to edit in place, or material the app starts from beside them.</div>
+              </div>
+              <div class="setting-control">
+                <select id="setting-existing-files" class="select-control">
+                  <option value="ask">Ask each time</option>
+                  <option value="edit">Edit in place</option>
+                  <option value="beside">Start beside them</option>
+                </select>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info"><div class="setting-label">Theme</div></div>
+              <div class="setting-control">
+                <div class="segmented" data-setting-seg="theme">
+                  <button class="seg-btn" data-val="system">System</button>
+                  <button class="seg-btn" data-val="dark">Studio</button>
+                  <button class="seg-btn active" data-val="light">Studio Light</button>
+                </div>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info"><div class="setting-label">Language</div></div>
+              <div class="setting-control">
+                <select id="setting-language" class="select-control">
+                  <option value="system">System</option><option value="en">English</option><option value="es">Español</option><option value="fr">Français</option>
+                </select>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info"><div class="setting-label">UI scale</div></div>
+              <div class="setting-control col-control">
+                <input id="setting-ui-scale" type="range" min="80" max="140" step="5" value="100" class="range-slider" />
+                <div id="ui-scale-badge" class="scale-box">100%</div>
+                <button id="reset-ui-scale-btn" class="btn-outline">↻ Reset UI scale</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">Raw agent stream</div>
+                <div class="setting-desc">Adds a Raw tab to the Advanced console: everything each AI is sent and sends back, as it happens, with secrets hidden.</div>
+              </div>
+              <div class="setting-control inline-toggle">
+                <label class="switch"><input id="setting-raw-stream" type="checkbox" /><span class="slider"></span></label>
+                <span>Show the Raw tab</span>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">Show the welcome again</div>
+                <div class="setting-desc">Runs the first-run steps next time.</div>
+              </div>
+              <div class="setting-control"><button id="reset-welcome-btn" class="btn-outline">↻ Reset</button></div>
+            </div>
+          </div>
+
+          <!-- TAB: Engines -->
+          <div id="stab-engines" class="settings-pane">
+            <div class="setting-row">
+              <div class="setting-info">
+                <div class="setting-label">Clean room / Deep</div>
+                <div class="setting-desc">Clean room never reads the original's code, files or page source. Deep reads them with every tool, and with Ghidra when installed.</div>
+              </div>
+              <div class="setting-control">
+                <div class="segmented" data-setting-seg="inspectionMode">
+                  <button class="seg-btn active" data-val="clean-room">Clean room</button>
+                  <button class="seg-btn" data-val="deep">Deep</button>
+                </div>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info"><div class="setting-label">Ghidra</div><div class="setting-desc">Adds its decompiler to Deep mode.</div></div>
+              <div class="setting-control inline-actions"><span id="ghidra-status-pill" class="status-warn">Not installed</span><button id="settings-get-ghidra-btn" class="btn-outline" data-install-engine="ghidra">⬇ Get Ghidra</button></div>
+            </div>
+            <div class="setting-row">
+              <div class="setting-info"><div class="setting-label">Memory for Ghidra</div></div>
+              <div class="setting-control col-control">
+                <div class="segmented" data-setting-seg="ghidraMemory"><button class="seg-btn active" data-val="auto">Automatic</button><button class="seg-btn" data-val="custom">Custom</button></div>
+                <div class="setting-desc">Half of this computer's memory, up to 31 GB.</div>
+              </div>
+            </div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Ghidra folder</div></div><div class="setting-control"><input type="text" class="managed-input" placeholder="managed" /></div></div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Java runtime</div></div><div class="setting-control"><input type="text" class="managed-input" placeholder="managed" /></div></div>
+            <div class="section-heading">Game engines</div>
+            <div class="engine-block"><div class="setting-label">Unity</div><div id="engine-status-unity" class="engine-status-line warn">↓ Unity isn't on this computer yet. About 10 GB.</div><button class="btn-outline mt-6" data-install-engine="unity">⬇ Get Unity</button></div>
+            <div class="engine-block"><div class="setting-label">Unreal Engine</div><div id="engine-status-unreal" class="engine-status-line warn">↓ Unreal Engine isn't on this computer yet. About 60 GB.</div><button class="btn-outline mt-6" data-install-engine="unreal">⬇ Get Unreal Engine</button></div>
+            <div class="engine-block"><div class="setting-label">Godot</div><div id="engine-status-godot" class="engine-status-line warn">↓ Godot isn't on this computer yet. Under 200 MB.</div><button class="btn-outline mt-6" data-install-engine="godot">⬇ Get Godot</button></div>
+            <div class="engine-block"><div class="setting-label">Rust</div><div id="engine-status-rust" class="engine-status-line ok">✓ Ready: Rust is on this computer.</div></div>
+            <div id="engine-install-card" class="inspector-card mt-10 hidden">
+              <div class="inline-actions" style="justify-content:space-between;">
+                <strong id="engine-install-title">Installing…</strong>
+                <span id="engine-install-timer" class="setting-desc">0s</span>
+              </div>
+              <div class="progress-track mt-6"><div id="engine-install-bar" class="progress-bar-indeterminate"></div></div>
+              <pre id="engine-install-log" class="log-box mt-10" style="max-height:140px;"></pre>
+            </div>
+            <div class="section-heading mt-16">Your own tool installs (optional)</div>
+            <div id="managed-tools-list" class="managed-tools-list"></div>
+          </div>
+
+          <!-- TAB: AI -->
+          <div id="stab-ai" class="settings-pane">
+            <div class="section-heading">Game assets</div>
+            <div class="setting-desc mb-8">Lets the builder make realistic 3D models and textures for games, about $0.65 a model, with a $5.00 budget per project.</div>
+            <div class="setting-label mb-6">fal.ai</div>
+            <div class="inline-actions mb-6"><input id="fal-key-input" type="password" placeholder="Paste your fal.ai key" class="flex-1" /><button id="fal-save-btn" class="btn-outline">Save</button></div>
+            <a href="https://fal.ai" target="_blank" rel="noreferrer" class="text-link">Get a key at fal.ai</a>
+
+            <div class="section-heading mt-18">Your brains</div>
+            <div id="ai-configured-list" class="ai-configured-list"><div class="setting-desc">No AI is set up yet.</div></div>
+
+            <div class="section-heading mt-18">Found on this computer</div>
+            <div class="inline-actions mb-10">
+              <div class="segmented" id="ai-filter-seg">
+                <button class="seg-btn" data-ai-tab="agents">Coding agents (<span id="count-agents">0</span>)</button>
+                <button class="seg-btn active" data-ai-tab="providers">Providers (<span id="count-providers">2</span>)</button>
+                <button class="seg-btn" data-ai-tab="custom">Custom endpoint</button>
+              </div>
+              <button id="ai-detect-btn" class="btn-outline">◎ Detect</button>
+            </div>
+            <div id="ai-tab-providers"><div id="ai-detected-cards" class="ai-cards-stack"></div></div>
+            <div id="ai-tab-agents" class="hidden"><div id="ai-agents-cards" class="ai-cards-stack"></div></div>
+            <div id="ai-tab-custom" class="hidden">
+              <form id="custom-endpoint-form" class="provider-card form-grid">
+                <div class="setting-label">Add custom OpenAI-compatible endpoint</div>
+                <input id="custom-name" type="text" placeholder="Name (e.g. Ollama)" required />
+                <input id="custom-url" type="text" placeholder="Base URL (e.g. http://127.0.0.1:11434/v1)" required />
+                <input id="custom-model" type="text" placeholder="Model name (optional)" />
+                <input id="custom-key" type="password" placeholder="API key (optional)" />
+                <div class="form-actions"><button type="submit" class="btn-outline">Add</button></div>
+              </form>
+            </div>
+          </div>
+
+          <!-- TAB: Builds -->
+          <div id="stab-builds" class="settings-pane">
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Good enough</div><div class="setting-desc">How alike a rebuild must look to the original before refining stops.</div></div><div class="setting-control"><input id="build-good-enough" type="text" class="small-num-input" value="90 %" /></div></div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Refining rounds</div><div class="setting-desc">At most this many rounds of fixes after the first build.</div></div><div class="setting-control"><input id="build-rounds" type="number" class="small-num-input" value="6" /></div></div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Website pages</div><div class="setting-desc">Other pages of a website studied and compared besides the one you gave.</div></div><div class="setting-control"><input id="build-pages" type="number" class="small-num-input" value="4" /></div></div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Match my pictures</div></div><div class="setting-control inline-toggle"><label class="switch"><input id="build-match-pictures" type="checkbox" /><span class="slider"></span></label><span>Use as a goal</span></div></div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Accessibility floor</div></div><div class="setting-control inline-toggle"><label class="switch"><input id="build-a11y-floor" type="checkbox" /><span class="slider"></span></label><span>Hold to the floor</span></div></div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Builds at once</div></div><div class="setting-control"><input id="build-concurrency" type="number" class="small-num-input" value="2" /></div></div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Pinned builds</div><div class="setting-desc">Size</div></div><div class="setting-control"><span class="setting-label">0 B</span></div></div>
+            <div class="section-heading mt-12">Generated art (games)</div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Budget for a new project</div></div><div class="setting-control"><input id="build-art-budget" type="text" class="small-num-input" value="$5" /></div></div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Picture model</div></div><div class="setting-control"><select id="build-picture-model" class="select-control"><option value="nano-banana-pro">Nano Banana Pro</option><option value="flux-pro">FLUX Pro</option></select></div></div>
+          </div>
+
+          <!-- TAB: Plugins & Skills -->
+          <div id="stab-plugins" class="settings-pane">
+            <div class="section-heading">Agent Skills (Antigravity &amp; Claude Code compatible)</div>
+            <div class="setting-desc mb-8">Install skills from GitHub (or type <code>install ECC</code> / <code>install hyperframes</code> in any chat). Enabled skills guide your AI automatically.</div>
+            <div class="inline-actions mb-8">
+              <input id="skill-source-input" type="text" placeholder="ecc, hyperframes, or owner/repo (e.g. affaan-m/everything-claude-code)" class="flex-1" />
+              <button id="skill-install-btn" class="btn-dark small">+ Install Skill</button>
+            </div>
+            <div class="inline-actions mb-12">
+              <button type="button" class="idea-chip" data-quick-skill="ecc">+ Install ECC</button>
+              <button type="button" class="idea-chip" data-quick-skill="hyperframes">+ Install HyperFrames</button>
+            </div>
+            <div id="skill-install-status" class="setting-desc mb-10"></div>
+            <div id="skills-list-box" class="ai-cards-stack mb-18"><div class="setting-desc">No skills installed yet.</div></div>
+
+            <div class="section-heading">MCP Plugins</div>
+            <div class="setting-desc mb-12">Plugins add external MCP server tools (a command or an https:// address).</div>
+            <div id="plugins-list-box" class="mb-14 setting-desc">No plugins yet.</div>
+            <div class="setting-label mb-8">Add an MCP plugin</div>
+            <div class="plugin-add-row"><input id="plugin-id" type="text" placeholder="id, e.g. docs" /><input id="plugin-cmd" type="text" placeholder="command, https:// address..." /><input id="plugin-args" type="text" placeholder="arguments (optional)" /></div>
+            <div class="inline-actions mt-10"><button id="plugin-add-btn" class="btn-outline">+ Add</button><button id="plugin-test-btn" class="btn-outline">Test</button></div>
+            <div id="plugin-status-msg" class="setting-desc mt-10">Plugins added here always ask before each call.</div>
+          </div>
+
+          <!-- TAB: Safety -->
+          <div id="stab-safety" class="settings-pane">
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Ask before running anything</div></div><div class="setting-control inline-toggle"><label class="switch"><input id="safety-ask-first" type="checkbox" checked /><span class="slider"></span></label><span>Ask first</span></div></div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Auto mode</div></div><div class="setting-control inline-toggle"><label class="switch"><input id="safety-auto-mode" type="checkbox" checked /><span class="slider"></span></label><span>Keep going without asking</span></div></div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">The builder's questions</div></div><div class="setting-control"><div class="segmented" data-setting-seg="builderQuestions"><button class="seg-btn" data-val="ask">Ask me</button><button class="seg-btn active" data-val="decide">Decide yourself</button></div></div></div>
+            <div class="setting-row"><div class="setting-info"><div class="setting-label">Study apps by running them</div></div><div class="setting-control inline-toggle"><label class="switch"><input id="safety-run-to-study" type="checkbox" /><span class="slider"></span></label><span>Run to study</span></div></div>
+          </div>
+
+          <!-- TAB: About -->
+          <div id="stab-about" class="settings-pane">
+            <div class="about-block">
+              <div class="about-title">ieGravity</div>
+              <div class="about-version"><span id="about-version-text">Version 0.7.0</span><button id="copy-version-btn" class="icon-copy-btn" title="Copy version">❐</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/app.js"></script>
+
+  <!-- Image Lightbox Preview Modal -->
+  <div id="img-lightbox" class="modal-backdrop hidden">
+    <div class="img-lightbox-card">
+      <div class="img-lightbox-bar">
+        <span id="img-lightbox-title">Image Preview</span>
+        <button id="img-lightbox-close" type="button" class="icon-btn small-icon" title="Close">✕</button>
+      </div>
+      <img id="img-lightbox-img" src="" alt="Preview" />
+    </div>
+  </div>
+
+  <!-- In-App Dialog Modal (Rename / Duplicate / Delete) -->
+  <div id="app-dialog-modal" class="modal-backdrop hidden">
+    <div class="modal-card" style="max-width:440px; width:92%; padding:20px 22px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px;">
+        <h3 id="app-dialog-title" style="margin:0; font-size:16px;">Confirm</h3>
+        <button id="app-dialog-close" type="button" class="icon-btn small-icon">✕</button>
+      </div>
+      <p id="app-dialog-msg" class="setting-desc" style="margin-bottom:12px;"></p>
+      <input id="app-dialog-input" type="text" class="subbox-input hidden" style="width:100%; margin-bottom:14px;" />
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button id="app-dialog-cancel" type="button" class="btn-outline">Cancel</button>
+        <button id="app-dialog-confirm" type="button" class="btn-primary">OK</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
