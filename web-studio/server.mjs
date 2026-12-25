@@ -776,6 +776,7 @@ async function handleApi(req, res, url) {
       projectsDir: DEFAULT_PROJECTS_DIR,
       platform: process.platform,
       headless: process.platform !== "win32",
+      dbConfigured: Boolean(process.env.DATABASE_URL),
     });
   }
 

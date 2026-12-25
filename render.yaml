@@ -1,3 +1,9 @@
+databases:
+  - name: ieGravitydb
+    databaseName: iegravity
+    user: iegravity
+    plan: free
+
 services:
   - type: web
     name: iegravity
@@ -13,6 +19,10 @@ services:
         value: /data
       - key: CLI_PATH
         value: /usr/local/bin/craft-anything-cli
+      - key: DATABASE_URL
+        fromDatabase:
+          name: ieGravitydb
+          property: connectionString
     disk:
       name: iegravity-data
       mountPath: /data

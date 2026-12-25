@@ -30,6 +30,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     bash \
     libsqlite3-0 \
+    postgresql-client \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Linux CLI binary
