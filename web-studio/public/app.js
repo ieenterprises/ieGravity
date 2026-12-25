@@ -884,7 +884,13 @@ async function openActiveProject(name, target, request, projectFolder = null) {
     $("#proj-panel-status").textContent = err.name === "AbortError" ? "Cancelled" : "Failed";
     $("#proj-panel-status").className = "proj-status-pill";
   } finally {
-    logMsg._done = true;
+    if (!logMsg._done) {
+      logMsg._done = true;
+      renderBuildLogInto(logMsg, (logMsg._rawLog || logMsg.textContent) + "\nError: Build stream ended unexpectedly.", { elapsedMs: Date.now() - logMsg._startedAt, running: false, phase: logMsg._phase, draft: logMsg._draftData, snapshotId: logMsg._snapshotId, diff: logMsg._diffData });
+      ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, "Stopped", ""));
+      $("#proj-panel-status").textContent = "Failed";
+      $("#proj-panel-status").className = "proj-status-pill";
+    }
     clearInterval(liveTimer);
     state.currentJobId = null;
     $("#proj-stop-btn").classList.add("hidden");
@@ -1022,6 +1028,15 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
       $("#proj-panel-stop-btn").classList.add("hidden");
     }
   });
+  if (!a._done && endpoint === "/api/rebuild") {
+    a._done = true;
+    acc += (acc ? "\n" : "") + "Error: Build stream ended unexpectedly.";
+    renderBuildLogInto(a, acc, { elapsedMs: Date.now() - a._startedAt, running: false, phase: a._phase, draft: a._draftData, snapshotId: a._snapshotId, diff: a._diffData });
+    ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, "Stopped", ""));
+    $("#proj-panel-status").textContent = "Failed";
+    $("#proj-panel-status").className = "proj-status-pill";
+    $("#proj-panel-stop-btn").classList.add("hidden");
+  }
   a._done = true;
   if (chatLiveTimer) clearInterval(chatLiveTimer);
   state.currentJobId = null;
@@ -3329,18 +3344,42 @@ function renderBuildLogInto(container, rawText, opts = {}) {
           const draft = opts.draft;
           if (draft) {
             if (b.info.title === "Core brief write") {
-              if (draft.briefText) {
-                detailText = draft.briefText;
-              } else if (draft.brief) {
+              if (draft.brief && (draft.brief.purpose || draft.brief.done_when || draft.brief.targets)) {
                 const bf = draft.brief;
                 detailText = `Purpose: ${bf.purpose || "—"}\nDone when: ${bf.done_when || "—"}\nTargets: ${(bf.targets || []).join(", ") || "—"}`;
+              } else if (draft.briefText) {
+                detailText = draft.briefText;
+              } else if (draft.brief?.rawText) {
+                detailText = draft.brief.rawText;
               }
-            } else if (b.info.title === "Core plan update" || b.info.title === "Build checklist") {
-              if (Array.isArray(draft.plan) && draft.plan.length > 0) {
-                detailText = draft.plan.map((p) => `[${p.status || "todo"}] ${p.title}${p.why ? ` — ${p.why}` : ""}`).join("\n");
+            } else if (b.info.title === "Core plan update") {
+              const steps = (Array.isArray(draft.plan) && draft.plan.length > 0)
+                ? draft.plan
+                : (Array.isArray(draft.planSteps) ? draft.planSteps : []);
+              if (steps.length > 0) {
+                detailText = steps.map((p, i) => `${i + 1}. [${p.status || "todo"}] ${p.title}${p.why ? ` — ${p.why}` : ""}`).join("\n");
               } else if (draft.planText) {
                 detailText = draft.planText;
               }
+            } else if (b.info.title === "Build checklist") {
+              const items = Array.isArray(draft.checklist) && draft.checklist.length > 0
+                ? draft.checklist
+                : (Array.isArray(draft.planSteps) && draft.planSteps.length > 0 ? draft.planSteps : draft.plan || []);
+              if (items.length > 0) {
+                detailText = items.map((t, i) => `${i + 1}. [${t.status || "pending"}] ${t.content || t.title || ""}`).join("\n");
+              } else if (draft.planText) {
+                detailText = draft.planText;
+              }
+            } else if (b.info.title === "Core person ask" && draft.personAsk) {
+              const pa = draft.personAsk;
+              const lines = [];
+              if (pa.question) lines.push(`Question: ${pa.question}`);
+              if (pa.context) lines.push(`Context: ${pa.context}`);
+              if (Array.isArray(pa.choices) && pa.choices.length > 0) {
+                lines.push(`Choices:\n${pa.choices.map((c, i) => `  ${i + 1}. ${c}`).join("\n")}`);
+              }
+              if (pa.note) lines.push(`Resolution: ${pa.note}`);
+              if (lines.length > 0) detailText = lines.join("\n\n");
             }
           }
           return `

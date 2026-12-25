@@ -119,30 +119,92 @@ function saveTurnSnapshot(rootDir, snapMap) {
 
 function readDraftBriefAndPlan(rootDir) {
   if (!rootDir) return null;
-  // v0.7.0 format: craft.json
+  let brief = null;
+  let plan = [];
+  let briefText = "";
+  let planText = "";
+
+  // v0.7.0 format: craft.json (only if it actually contains brief or plan)
   const craftFile = path.join(rootDir, "craft.json");
   if (fs.existsSync(craftFile)) {
     const data = parseJsonSafe(fs.readFileSync(craftFile, "utf8"));
     if (data) {
-      return {
-        brief: data.brief || null,
-        plan: Array.isArray(data.plan) ? data.plan : [],
-      };
+      if (data.brief) brief = data.brief;
+      if (Array.isArray(data.plan) && data.plan.length > 0) plan = data.plan;
     }
   }
-  // v0.8.0 format: investigation.cany/brief.md, plan.md, state.json
-  const invDir = path.join(rootDir, "investigation.cany");
-  if (!fs.existsSync(invDir)) return null;
-  const briefPath = path.join(invDir, "brief.md");
-  const planPath = path.join(invDir, "plan.md");
-  const statePath = path.join(invDir, "state.json");
-  const briefText = fs.existsSync(briefPath) ? fs.readFileSync(briefPath, "utf8").trim() : "";
-  const planText = fs.existsSync(planPath) ? fs.readFileSync(planPath, "utf8").trim() : "";
-  const stateData = fs.existsSync(statePath) ? parseJsonSafe(fs.readFileSync(statePath, "utf8")) : null;
-  if (!briefText && !planText && !stateData) return null;
+
+  // v0.8.0 format: investigation.cany/investigation/{brief.md, plan.md, state.json} (or investigation.cany/)
+  const invCandidates = [
+    path.join(rootDir, "investigation.cany", "investigation"),
+    path.join(rootDir, "investigation.cany"),
+  ];
+  for (const invDir of invCandidates) {
+    if (!fs.existsSync(invDir)) continue;
+    const briefPath = path.join(invDir, "brief.md");
+    const planPath = path.join(invDir, "plan.md");
+    const statePath = path.join(invDir, "state.json");
+    if (!briefText && fs.existsSync(briefPath)) briefText = fs.readFileSync(briefPath, "utf8").trim();
+    if (!planText && fs.existsSync(planPath)) planText = fs.readFileSync(planPath, "utf8").trim();
+    const stateData = fs.existsSync(statePath) ? parseJsonSafe(fs.readFileSync(statePath, "utf8")) : null;
+    if (stateData) {
+      if (!brief && stateData.brief) brief = stateData.brief;
+      if (plan.length === 0 && Array.isArray(stateData.plan) && stateData.plan.length > 0) plan = stateData.plan;
+    }
+  }
+
+  // Extract live checklist, plan steps, and person-ask details from transcript.json
+  let checklist = [];
+  let planSteps = [];
+  let personAsk = null;
+  const transcriptPath = path.join(rootDir, "transcript.json");
+  if (fs.existsSync(transcriptPath)) {
+    const transcript = parseJsonSafe(fs.readFileSync(transcriptPath, "utf8"));
+    if (Array.isArray(transcript?.history)) {
+      const toolResults = new Map();
+      for (const turn of transcript.history) {
+        if (!Array.isArray(turn?.blocks)) continue;
+        for (const blk of turn.blocks) {
+          if (blk.type === "tool_result" && blk.tool_use_id) {
+            toolResults.set(blk.tool_use_id, { isError: Boolean(blk.is_error), content: blk.content });
+          }
+        }
+      }
+      for (const turn of transcript.history) {
+        if (!Array.isArray(turn?.blocks)) continue;
+        for (const blk of turn.blocks) {
+          if (blk.type !== "tool_use" || !blk.input) continue;
+          const resInfo = blk.id ? toolResults.get(blk.id) : null;
+          if (resInfo?.isError) continue;
+          if (blk.name === "core_brief_write" && !brief) {
+            brief = blk.input;
+          } else if (blk.name === "core_plan_update" && Array.isArray(blk.input.steps)) {
+            planSteps = blk.input.steps;
+          } else if (blk.name === "build_checklist" && Array.isArray(blk.input.todos)) {
+            checklist = blk.input.todos;
+          } else if (blk.name === "core_person_ask") {
+            const parsedRes = resInfo?.content ? parseJsonSafe(resInfo.content) : null;
+            personAsk = {
+              question: blk.input.question || "",
+              context: blk.input.context || "",
+              choices: Array.isArray(blk.input.choices) ? blk.input.choices : [],
+              note: parsedRes?.result?.note || "",
+            };
+          }
+        }
+      }
+    }
+  }
+
+  if (!brief && !briefText && plan.length === 0 && !planText && checklist.length === 0 && planSteps.length === 0 && !personAsk) {
+    return null;
+  }
   return {
-    brief: stateData?.brief || (briefText ? { rawText: briefText } : null),
-    plan: Array.isArray(stateData?.plan) ? stateData.plan : [],
+    brief: brief || (briefText ? { rawText: briefText } : null),
+    plan,
+    planSteps,
+    checklist,
+    personAsk,
     briefText,
     planText,
   };
@@ -1577,10 +1639,6 @@ async function handleApi(req, res, url) {
       }
     }
 
-    const staticHint = effectiveBuildWith === "Plain HTML and CSS"
-      ? "\n[Note: Build as a static HTML/CSS/JS site with app/index.html as the entry point (no custom server binary required).]"
-      : "";
-    const enrichedRequest = finalRequestText + staticHint + (skillCtx ? `\n\n${skillCtx}` : "");
     let effectiveBuildWith = buildWith && buildWith !== "auto" ? String(buildWith) : "";
     if (!effectiveBuildWith) {
       const reqLow = finalRequestText.toLowerCase();
@@ -1590,6 +1648,10 @@ async function handleApi(req, res, url) {
         effectiveBuildWith = /\bgodot\b/i.test(reqLow) ? "godot" : "Phaser";
       }
     }
+    const staticHint = effectiveBuildWith === "Plain HTML and CSS"
+      ? "\n[Note: Build as a static HTML/CSS/JS site with app/index.html as the entry point (no custom server binary required).]"
+      : "";
+    const enrichedRequest = finalRequestText + staticHint + (skillCtx ? `\n\n${skillCtx}` : "");
     const args = [
       ...buildGlobalFlags({ mode, allowRun }),
       "rebuild",
@@ -1617,17 +1679,23 @@ async function handleApi(req, res, url) {
         }
       }
     }, 1100);
-    let buildSucceededSeen = false;
-    let noProgramNoteSeen = false;
-    child.stdout.on("data", (chunk) => {
-      const txt = chunk.toString("utf8");
-      if (/Build succeeded\./i.test(txt)) buildSucceededSeen = true;
-      if (/no built program to start yet/i.test(txt)) noProgramNoteSeen = true;
+    let fullCliOutput = "";
+    const trackCliOutput = (txt) => {
+      fullCliOutput += txt;
+      if (fullCliOutput.length > 65536) fullCliOutput = fullCliOutput.slice(-32768);
       const m = txt.match(/Project:\s*(.+)/);
       if (m && m[1]) detectedProjectDir = m[1].trim();
+    };
+    child.stdout.on("data", (chunk) => {
+      const txt = chunk.toString("utf8");
+      trackCliOutput(txt);
       send("log", { stream: "stdout", text: txt });
     });
-    child.stderr.on("data", (chunk) => send("log", { stream: "stderr", text: chunk.toString("utf8") }));
+    child.stderr.on("data", (chunk) => {
+      const txt = chunk.toString("utf8");
+      trackCliOutput(txt);
+      send("log", { stream: "stderr", text: txt });
+    });
     child.on("close", (code) => {
       clearInterval(draftTimer);
       activeJobs.delete(jobId);
@@ -1640,6 +1708,8 @@ async function handleApi(req, res, url) {
           path.join(detectedProjectDir, "app", "dist", "index.html"),
           path.join(detectedProjectDir, "app", "src", "index.html"),
         ].some((p) => fs.existsSync(p));
+        const buildSucceededSeen = /Build succeeded\.|Nothing to build: a static site/i.test(fullCliOutput);
+        const noProgramNoteSeen = /no built program to start yet/i.test(fullCliOutput);
         if (code !== 0 && buildSucceededSeen && noProgramNoteSeen && hasIndexHtml) {
           effectiveCode = 0;
           send("log", { stream: "stdout", text: "\n[Ready] Ready: static site built and previewable.\n" });
@@ -1929,8 +1999,19 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream", "Cache-Control": "no-store" });
     fs.createReadStream(safePath).pipe(res);
   } catch (err) {
-    if (!res.headersSent) sendJson(res, 500, { error: err.message || "Internal server error" });
-    else res.end();
+    if (!res.headersSent) {
+      sendJson(res, 500, { error: err.message || "Internal server error" });
+    } else {
+      const ct = String(res.getHeader("Content-Type") || "");
+      if (ct.includes("text/event-stream")) {
+        const msg = err.message || "Internal server error";
+        try {
+          res.write(`event: log\ndata: ${JSON.stringify({ stream: "stderr", text: `\nError: ${msg}\n` })}\n\n`);
+          res.write(`event: done\ndata: ${JSON.stringify({ code: 1 })}\n\n`);
+        } catch {}
+      }
+      res.end();
+    }
   }
 });
 
