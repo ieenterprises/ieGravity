@@ -1061,9 +1061,22 @@
               <input id="skill-source-input" type="text" placeholder="ecc, hyperframes, or owner/repo (e.g. affaan-m/everything-claude-code)" class="flex-1" />
               <button id="skill-install-btn" class="btn-dark small">+ Install Skill</button>
             </div>
-            <div class="inline-actions mb-12">
+            <div class="inline-actions mb-12" style="flex-wrap:wrap;">
               <button type="button" class="idea-chip" data-quick-skill="ecc">+ Install ECC</button>
               <button type="button" class="idea-chip" data-quick-skill="hyperframes">+ Install HyperFrames</button>
+              <button type="button" class="idea-chip" data-quick-skill="graphify">+ Install Graphify</button>
+              <button type="button" class="idea-chip" data-quick-skill="spannercg">+ Install SpannerCG</button>
+            </div>
+            <div id="skill-install-card" class="inspector-card mb-12 hidden">
+              <div class="inline-actions" style="justify-content:space-between;">
+                <strong id="skill-install-title">Installing…</strong>
+                <div class="inline-actions" style="gap:8px;">
+                  <span id="skill-install-timer" class="setting-desc">0s</span>
+                  <button id="skill-install-close-btn" type="button" class="icon-btn small-icon" title="Close">✕</button>
+                </div>
+              </div>
+              <div class="progress-track mt-6"><div id="skill-install-bar" class="progress-bar-indeterminate"></div></div>
+              <pre id="skill-install-log" class="log-box mt-10" style="max-height:140px;"></pre>
             </div>
             <div id="skill-install-status" class="setting-desc mb-10"></div>
             <div id="skills-list-box" class="ai-cards-stack mb-18"><div class="setting-desc">No skills installed yet.</div></div>

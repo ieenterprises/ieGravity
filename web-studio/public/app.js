@@ -2035,28 +2035,77 @@ async function loadSkills() {
 }
 
 async function installSkillFromUi(source) {
+  const card = $("#skill-install-card");
+  const titleEl = $("#skill-install-title");
+  const timerEl = $("#skill-install-timer");
+  const barEl = $("#skill-install-bar");
+  const logBox = $("#skill-install-log");
   const status = $("#skill-install-status");
-  status.textContent = `Installing "${source}" from GitHub…`;
+
+  status.textContent = "";
+  card.classList.remove("hidden");
+  titleEl.textContent = `Downloading & installing "${source}"…`;
+  barEl.className = "progress-bar-indeterminate";
+  barEl.style.animation = "";
+  logBox.textContent = `Fetching "${source}"…\n`;
   $("#skill-install-btn").disabled = true;
+
+  const startMs = performance.now();
+  const iv = setInterval(() => {
+    timerEl.textContent = `${Math.floor((performance.now() - startMs) / 1000)}s`;
+  }, 500);
+
   try {
-    const res = await fetch("/api/skills/install", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ source }),
-    });
-    const data = await res.json();
-    if (data.ok) {
-      status.textContent = `✓ Installed ${data.installed.length} skill(s): ${data.installed.join(", ")}`;
-      $("#skill-source-input").value = "";
-      loadSkills();
+    const isCliTool = /^(graphify|graphifyy|spannercg|pip:|npm:)/i.test(source.trim());
+    if (isCliTool) {
+      let exitCode = 0;
+      await streamSse("/api/chat", { question: `install ${source.trim()}` }, (ev, data) => {
+        if (ev === "event" && data?.text) {
+          logBox.textContent += data.text;
+          logBox.scrollTop = logBox.scrollHeight;
+        } else if (ev === "done") {
+          exitCode = data.code ?? 0;
+        }
+      });
+      barEl.className = exitCode === 0 ? "progress-bar-done" : "progress-bar-indeterminate";
+      if (exitCode !== 0) barEl.style.animation = "none";
+      titleEl.textContent = exitCode === 0 ? `✓ ${source} installed` : `Exited (${exitCode})`;
+      if (exitCode === 0) {
+        $("#skill-source-input").value = "";
+        loadSkills();
+      }
     } else {
-      status.textContent = `✕ ${data.error || "Install failed"}`;
+      const res = await fetch("/api/skills/install", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source }),
+      });
+      const data = await res.json();
+      if (data.ok) {
+        barEl.className = "progress-bar-done";
+        titleEl.textContent = `✓ Installed ${data.installed.length} skill(s)`;
+        logBox.textContent += `Repository: ${data.repoUrl || source}\nInstalled (${data.installed.length}):\n${data.installed.join(", ")}\n\nDone! Enabled in Plugins.`;
+        $("#skill-source-input").value = "";
+        loadSkills();
+      } else {
+        barEl.className = "progress-bar-indeterminate";
+        barEl.style.animation = "none";
+        titleEl.textContent = `✕ Install failed`;
+        logBox.textContent += `\nError: ${data.error || "Install failed"}\n`;
+      }
     }
   } catch (err) {
-    status.textContent = `✕ ${err.message}`;
+    barEl.className = "progress-bar-indeterminate";
+    barEl.style.animation = "none";
+    titleEl.textContent = `✕ Install failed`;
+    logBox.textContent += `\nError: ${err.message}\n`;
   } finally {
+    clearInterval(iv);
     $("#skill-install-btn").disabled = false;
   }
 }
+$("#skill-install-close-btn")?.addEventListener("click", () => {
+  $("#skill-install-card")?.classList.add("hidden");
+});
 
 $("#skill-install-btn").addEventListener("click", () => {
   const src = $("#skill-source-input").value.trim();
