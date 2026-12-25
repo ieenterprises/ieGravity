@@ -21,6 +21,7 @@ if (DATA_DIR) {
   fs.mkdirSync(DEFAULT_PROJECTS_DIR, { recursive: true });
   fs.mkdirSync(UPLOAD_DIR, { recursive: true });
   fs.mkdirSync(SKILLS_DIR, { recursive: true });
+  fs.mkdirSync(path.join(DATA_DIR, "npm-global"), { recursive: true });
   fs.mkdirSync(path.join(DATA_DIR, "config"), { recursive: true });
   fs.mkdirSync(path.join(DATA_DIR, "local-share"), { recursive: true });
 }
@@ -28,9 +29,10 @@ if (DATA_DIR) {
 function getCliEnv() {
   if (!DATA_DIR) return process.env;
   const venvBin = path.join(DATA_DIR, "venv", "bin");
+  const npmBin = path.join(DATA_DIR, "npm-global", "bin");
   return {
     ...process.env,
-    PATH: `${venvBin}${path.delimiter}${process.env.PATH || ""}`,
+    PATH: `${venvBin}${path.delimiter}${npmBin}${path.delimiter}${process.env.PATH || ""}`,
     HOME: DATA_DIR,
     XDG_CONFIG_HOME: path.join(DATA_DIR, "config"),
     XDG_DATA_HOME: path.join(DATA_DIR, "local-share"),
@@ -457,6 +459,117 @@ async function installSkillsFromSource(sourceInput) {
   } finally {
     try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch {}
   }
+}
+
+const TOOL_REGISTRY = {
+  graphify: {
+    id: "graphify",
+    kind: "pip",
+    pkg: "graphifyy",
+    cmd: "graphify",
+    defaultArgs: [],
+    description: "Builds a compact local codebase knowledge graph (graphify-out/GRAPH_REPORT.md) to reduce AI exploration tokens.",
+    skillBody: "# Graphify\nRun `graphify` in the project folder to generate `graphify-out/GRAPH_REPORT.md` and `graph.json`, then read `GRAPH_REPORT.md` first before opening many source files.",
+  },
+  graphifyy: { alias: "graphify" },
+  spannercg: {
+    id: "spannercg",
+    kind: "npm",
+    pkg: "@google-cloud/spannercg",
+    cmd: "spannercg",
+    defaultArgs: ["--help"],
+    description: "Google Cloud Spanner Code Graph CLI & MCP for compiler-accurate cross-file code intelligence and reduced token usage.",
+    skillBody: "# SpannerCG\nUse `spannercg` (`@google-cloud/spannercg`) to index and query codebase symbols, call paths, and cross-file dependencies via MCP or CLI.",
+  },
+};
+
+function parseToolInstallIntent(text) {
+  const m = String(text || "").trim().match(/^(?:\/plugin\s+install|\/skill\s+install|install\s+tool|install\s+skill|install\s+plugin|install)\s+([^\s]+)\s*$/i);
+  if (!m) return null;
+  const raw = m[1].trim();
+  const low = raw.toLowerCase();
+  if (TOOL_REGISTRY[low]) {
+    const entry = TOOL_REGISTRY[low];
+    return entry.alias ? TOOL_REGISTRY[entry.alias] : entry;
+  }
+  if (/^pip:/i.test(raw)) {
+    const pkg = raw.slice(4).trim();
+    return { id: pkg.replace(/[^a-z0-9_-]/gi, "-").toLowerCase(), kind: "pip", pkg, cmd: pkg, defaultArgs: ["--help"], description: `Python CLI tool (${pkg})`, skillBody: `# ${pkg}\nInstalled Python CLI tool \`${pkg}\`. Run \`${pkg}\` in the project folder when needed.` };
+  }
+  if (/^npm:/i.test(raw)) {
+    const pkg = raw.slice(4).trim();
+    const shortId = pkg.split("/").pop().replace(/[^a-z0-9_-]/gi, "-").toLowerCase();
+    return { id: shortId, kind: "npm", pkg, cmd: shortId, defaultArgs: ["--help"], description: `Node CLI tool (${pkg})`, skillBody: `# ${pkg}\nInstalled Node CLI tool \`${pkg}\`. Run \`${shortId}\` in the project folder when needed.` };
+  }
+  return null;
+}
+
+function parseRunToolIntent(text) {
+  const clean = String(text || "").trim();
+  const m = clean.match(/^(?:run\s+|\/)(graphify|spannercg)(?:\s+(.*))?$/i);
+  if (!m) return null;
+  const id = m[1].toLowerCase();
+  const entry = TOOL_REGISTRY[id];
+  if (!entry) return null;
+  const extraArgs = m[2] ? m[2].trim().split(/\s+/).filter(Boolean) : entry.defaultArgs;
+  return { tool: entry, args: extraArgs };
+}
+
+async function installCliToolWithSkill(spec, logFn) {
+  let cmd = "";
+  let args = [];
+  if (spec.kind === "pip") {
+    if (process.platform === "win32") {
+      cmd = "python";
+      args = ["-m", "pip", "install", "--upgrade", spec.pkg];
+    } else {
+      const venvDir = DATA_DIR ? path.join(DATA_DIR, "venv") : path.join(os.homedir(), ".iegravity", "venv");
+      cmd = "bash";
+      args = ["-lc", `([ -x "${venvDir}/bin/pip" ] || python3 -m venv "${venvDir}") && "${venvDir}/bin/pip" install --upgrade ${spec.pkg}`];
+    }
+  } else if (spec.kind === "npm") {
+    if (process.platform === "win32") {
+      cmd = "npm.cmd";
+      args = ["install", "-g", spec.pkg];
+    } else {
+      const npmPrefix = DATA_DIR ? path.join(DATA_DIR, "npm-global") : path.join(os.homedir(), ".iegravity", "npm-global");
+      fs.mkdirSync(npmPrefix, { recursive: true });
+      cmd = "npm";
+      args = ["install", "--prefix", npmPrefix, "-g", spec.pkg];
+    }
+  }
+
+  const exitCode = await new Promise((resolve) => {
+    const c = spawn(cmd, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: getCliEnv() });
+    c.stdout.on("data", (d) => logFn(d.toString("utf8")));
+    c.stderr.on("data", (d) => logFn(d.toString("utf8")));
+    c.on("close", (code) => resolve(code));
+  });
+
+  if (exitCode !== 0) throw new Error(`${spec.kind} install exited with code ${exitCode}`);
+
+  // Register a matching SKILL.md in SKILLS_DIR so it shows in Plugins & is active for AI
+  ensureSkillsDir();
+  const destDir = path.join(SKILLS_DIR, spec.id);
+  fs.mkdirSync(destDir, { recursive: true });
+  const md = `---\nname: ${spec.id}\ndescription: ${spec.description}\n---\n\n${spec.skillBody}\n`;
+  fs.writeFileSync(path.join(destDir, "SKILL.md"), md, "utf8");
+  const st = readSkillsState();
+  st[spec.id] = { enabled: true, source: `${spec.kind}:${spec.pkg}`, installedAt: new Date().toISOString() };
+  writeSkillsState(st);
+  return spec;
+}
+
+async function runInstalledCliTool(tool, args, projectDir, logFn) {
+  const cwd = projectDir && fs.existsSync(projectDir) ? projectDir : DEFAULT_PROJECTS_DIR;
+  return new Promise((resolve) => {
+    const shell = process.platform === "win32";
+    const c = spawn(tool.cmd, args, { cwd, windowsHide: true, shell, stdio: ["ignore", "pipe", "pipe"], env: getCliEnv() });
+    c.stdout.on("data", (d) => logFn(d.toString("utf8")));
+    c.stderr.on("data", (d) => logFn(d.toString("utf8")));
+    c.on("error", (err) => { logFn(`Error: ${err.message}\n(If not installed yet, type: install ${tool.id})\n`); resolve(1); });
+    c.on("close", (code) => resolve(code));
+  });
 }
 
 function parseInstallIntent(text) {
@@ -948,7 +1061,7 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && pathname === "/api/intent") {
     const body = await readJson(req);
     const text = String(body.text || "");
-    if (parseGitPushIntent(text) || parseInstallIntent(text)) {
+    if (parseGitPushIntent(text) || parseInstallIntent(text) || parseToolInstallIntent(text) || parseRunToolIntent(text)) {
       return sendJson(res, 200, { ok: true, conversational: false });
     }
     return sendJson(res, 200, { ok: true, conversational: isConversationalIntent(text) });
@@ -1221,6 +1334,36 @@ async function handleApi(req, res, url) {
       return;
     }
 
+    const toolSpec = parseToolInstallIntent(question);
+    if (toolSpec) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      send("event", { type: "message", text: `Installing ${toolSpec.id} (${toolSpec.kind}: ${toolSpec.pkg}) + Skill…\n` });
+      try {
+        await installCliToolWithSkill(toolSpec, (s) => send("event", { type: "message", text: s }));
+        send("event", { type: "message", text: `\n✓ Installed ${toolSpec.id} and enabled its skill! You can now type "run ${toolSpec.id}" in chat.` });
+        send("done", { code: 0, jobId });
+      } catch (err) {
+        send("event", { type: "message", text: `\n✕ Install failed: ${err.message}` });
+        send("done", { code: 1, jobId });
+      }
+      res.end();
+      return;
+    }
+
+    const runTool = parseRunToolIntent(question);
+    if (runTool) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      send("event", { type: "message", text: `Running ${runTool.tool.cmd} ${runTool.args.join(" ")}…\n` });
+      const code = await runInstalledCliTool(runTool.tool, runTool.args, project, (s) => send("event", { type: "message", text: s }));
+      send("done", { code, jobId });
+      res.end();
+      return;
+    }
+
     const installTarget = parseInstallIntent(question);
     if (installTarget) {
       const send = startSse(res);
@@ -1304,6 +1447,36 @@ async function handleApi(req, res, url) {
       const ok = await runGitPushToRepo(projectFolder, pushUrl, (s) => send("log", { stream: "stdout", text: s }));
       send("log", { stream: "stdout", text: ok ? `\n✓ Successfully pushed to ${pushUrl}\n` : `\n✕ Git push failed (check repository access/token).\n` });
       send("done", { code: ok ? 0 : 1, jobId });
+      res.end();
+      return;
+    }
+
+    const toolSpec = parseToolInstallIntent(request);
+    if (toolSpec) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      send("log", { stream: "stdout", text: `Installing ${toolSpec.id} (${toolSpec.kind}: ${toolSpec.pkg}) + Skill…\n` });
+      try {
+        await installCliToolWithSkill(toolSpec, (s) => send("log", { stream: "stdout", text: s }));
+        send("log", { stream: "stdout", text: `\n✓ Installed ${toolSpec.id} and enabled its skill! Type "run ${toolSpec.id}" in chat to run it.\n` });
+        send("done", { code: 0, jobId });
+      } catch (err) {
+        send("log", { stream: "stderr", text: `\nInstall failed: ${err.message}\n` });
+        send("done", { code: 1, jobId });
+      }
+      res.end();
+      return;
+    }
+
+    const runTool = parseRunToolIntent(request);
+    if (runTool) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      send("log", { stream: "stdout", text: `Running ${runTool.tool.cmd} ${runTool.args.join(" ")} in ${projectFolder || DEFAULT_PROJECTS_DIR}…\n` });
+      const code = await runInstalledCliTool(runTool.tool, runTool.args, projectFolder, (s) => send("log", { stream: "stdout", text: s }));
+      send("done", { code, jobId });
       res.end();
       return;
     }
