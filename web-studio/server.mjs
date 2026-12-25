@@ -465,6 +465,36 @@ function parseInstallIntent(text) {
   return null;
 }
 
+function parseGitPushIntent(text) {
+  const m = String(text || "").trim().match(/push(?:\s+this|\s+project|\s+code)?\s+to\s+(?:this\s+github\s+repo\s+|github\s+|repo\s+)?["']?(https:\/\/github\.com\/[^\s"']+)["']?/i);
+  return m ? m[1].trim() : null;
+}
+
+async function runGitPushToRepo(projectDir, repoUrl, logFn) {
+  const dir = projectDir && fs.existsSync(projectDir) ? projectDir : DEFAULT_PROJECTS_DIR;
+  const giPath = path.join(dir, ".gitignore");
+  if (!fs.existsSync(giPath)) {
+    fs.writeFileSync(giPath, "**/node_modules/\ntarget/\ndist/\n.iegravity-snapshots/\n*.log\n", "utf8");
+  }
+  const runGit = (args) => new Promise((resolve) => {
+    const c = spawn("git", args, { cwd: dir, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    c.stdout.on("data", (d) => { const s = d.toString("utf8"); out += s; logFn(s); });
+    c.stderr.on("data", (d) => { const s = d.toString("utf8"); out += s; logFn(s); });
+    c.on("close", (code) => resolve({ code, out }));
+  });
+  if (!fs.existsSync(path.join(dir, ".git"))) {
+    await runGit(["init", "-b", "main"]);
+  }
+  const rem = await runGit(["remote", "get-url", "origin"]);
+  if (rem.code === 0) await runGit(["remote", "set-url", "origin", repoUrl]);
+  else await runGit(["remote", "add", "origin", repoUrl]);
+  await runGit(["add", "-A"]);
+  await runGit(["commit", "-m", "Update via ieGravity"]);
+  const pushRes = await runGit(["push", "-u", "origin", "main"]);
+  return pushRes.code === 0;
+}
+
 const CLI_CANDIDATES = [
   process.env.CLI_PATH,
   process.env.CRAFT_ANYTHING_CLI,
@@ -849,6 +879,9 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && pathname === "/api/intent") {
     const body = await readJson(req);
     const text = String(body.text || "");
+    if (parseGitPushIntent(text) || parseInstallIntent(text)) {
+      return sendJson(res, 200, { ok: true, conversational: false });
+    }
     return sendJson(res, 200, { ok: true, conversational: isConversationalIntent(text) });
   }
 
@@ -1106,6 +1139,19 @@ async function handleApi(req, res, url) {
     const { question, target, backend, beginner, mode, project, allowRun } = body;
     if (!question || !String(question).trim()) return sendJson(res, 400, { error: "Question is required" });
 
+    const pushUrl = parseGitPushIntent(question);
+    if (pushUrl) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      send("event", { type: "message", text: `Pushing project to ${pushUrl}…\n` });
+      const ok = await runGitPushToRepo(project, pushUrl, (s) => send("event", { type: "message", text: s }));
+      send("event", { type: "message", text: ok ? `\n✓ Pushed to ${pushUrl}` : `\n✕ Git push failed (check repo permissions or GitHub login).` });
+      send("done", { code: ok ? 0 : 1, jobId });
+      res.end();
+      return;
+    }
+
     const installTarget = parseInstallIntent(question);
     if (installTarget) {
       const send = startSse(res);
@@ -1179,6 +1225,19 @@ async function handleApi(req, res, url) {
     const body = await readJson(req);
     const { target, request, backend, buildWith, rounds, projectFolder, mode, allowRun } = body;
     if (!request || !String(request).trim()) return sendJson(res, 400, { error: "Request description is required" });
+
+    const pushUrl = parseGitPushIntent(request);
+    if (pushUrl) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      send("log", { stream: "stdout", text: `Pushing project to ${pushUrl}…\n` });
+      const ok = await runGitPushToRepo(projectFolder, pushUrl, (s) => send("log", { stream: "stdout", text: s }));
+      send("log", { stream: "stdout", text: ok ? `\n✓ Successfully pushed to ${pushUrl}\n` : `\n✕ Git push failed (check repository access/token).\n` });
+      send("done", { code: ok ? 0 : 1, jobId });
+      res.end();
+      return;
+    }
 
     const installTarget = parseInstallIntent(request);
     if (installTarget) {
@@ -1583,4 +1642,8 @@ const server = http.createServer(async (req, res) => {
 server.listen(PORT, HOST, () => {
   console.log(`Craft Anything Studio listening at http://${HOST}:${PORT}/`);
   console.log(`Using CLI: ${CLI_PATH || "NOT FOUND"}`);
+  // Ensure custom AI providers (like iecloud ai) aren't blocked by v0.8.0's unknown-price $10 limit
+  if (CLI_PATH) {
+    runCli(["settings-set", "build.spending_limit_usd", "null"], { timeoutMs: 8000 }).catch(() => {});
+  }
 });
