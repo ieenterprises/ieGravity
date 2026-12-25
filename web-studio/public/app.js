@@ -878,10 +878,14 @@ async function openActiveProject(name, target, request, projectFolder = null) {
       }
     });
   } catch (err) {
+    logMsg._done = true;
+    clearInterval(liveTimer);
     logMsg.textContent += err.name === "AbortError" ? "\n⏹ Cancelled by user.\n" : `\nError: ${err.message}`;
     $("#proj-panel-status").textContent = err.name === "AbortError" ? "Cancelled" : "Failed";
     $("#proj-panel-status").className = "proj-status-pill";
   } finally {
+    logMsg._done = true;
+    clearInterval(liveTimer);
     state.currentJobId = null;
     $("#proj-stop-btn").classList.add("hidden");
     $("#proj-panel-stop-btn").classList.add("hidden");
@@ -1009,6 +1013,8 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
     }
     feed.scrollTop = feed.scrollHeight;
   }).catch((err) => {
+    a._done = true;
+    if (chatLiveTimer) clearInterval(chatLiveTimer);
     a.textContent = err.name === "AbortError" ? "⏹ Cancelled." : `Error: ${err.message}`;
     if (endpoint === "/api/rebuild") {
       $("#proj-panel-status").textContent = err.name === "AbortError" ? "Cancelled" : "Failed";
@@ -1016,6 +1022,8 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
       $("#proj-panel-stop-btn").classList.add("hidden");
     }
   });
+  a._done = true;
+  if (chatLiveTimer) clearInterval(chatLiveTimer);
   state.currentJobId = null;
   $("#proj-stop-btn").classList.add("hidden");
   $("#proj-send-btn").classList.remove("hidden");

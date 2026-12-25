@@ -734,9 +734,16 @@ function startSse(res) {
     "Content-Type": "text/event-stream; charset=utf-8",
     "Cache-Control": "no-cache, no-transform",
     Connection: "keep-alive",
+    "X-Accel-Buffering": "no",
   });
+  res.flushHeaders?.();
+  const hb = setInterval(() => {
+    try { res.write(": keepalive\n\n"); } catch {}
+  }, 10000);
+  res.on("close", () => clearInterval(hb));
+  res.on("finish", () => clearInterval(hb));
   return (event, data) => {
-    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } catch {}
   };
 }
 
