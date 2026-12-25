@@ -671,11 +671,14 @@ async function handleApi(req, res, url) {
     if (info && Array.isArray(info.game_engines)) {
       const hasCmd = (cmd) => {
         try {
-          const r = spawn(process.platform === "win32" ? "where" : "which", [cmd], { windowsHide: true });
+          const r = spawn(process.platform === "win32" ? "where" : "which", [cmd], { windowsHide: true, env: getCliEnv() });
           return new Promise((res) => r.on("close", (c) => res(c === 0)));
         } catch { return Promise.resolve(false); }
       };
-      const [strideReady, o3deReady] = await Promise.all([hasCmd("stride"), hasCmd("o3de")]);
+      const enginesBase = DATA_DIR ? path.join(DATA_DIR, "engines") : path.join(os.homedir(), ".iegravity", "engines");
+      const [strideCmd, o3deCmd] = await Promise.all([hasCmd("stride"), hasCmd("o3de")]);
+      const strideReady = strideCmd || fs.existsSync(path.join(enginesBase, "stride"));
+      const o3deReady = o3deCmd || fs.existsSync(path.join(enginesBase, "o3de"));
       info.game_engines.push(
         { id: "stride", name: "Stride", ready: strideReady, needs: "Open-source MIT C# 2D/3D engine (no account needed)." },
         { id: "o3de", name: "O3DE", ready: o3deReady, needs: "Open-source Apache-2.0 AAA 3D engine (no account needed)." }
@@ -704,20 +707,26 @@ async function handleApi(req, res, url) {
         args = ["-lc", "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"];
       }
     } else if (engine === "stride") {
+      const enginesBase = DATA_DIR ? path.join(DATA_DIR, "engines") : path.join(os.homedir(), ".iegravity", "engines");
+      const strideDir = path.join(enginesBase, "stride");
+      fs.mkdirSync(enginesBase, { recursive: true });
       if (process.platform === "win32") {
         cmd = "winget";
         args = ["install", "--id", "Stride.Stride", "-e", "--accept-source-agreements", "--accept-package-agreements"];
       } else {
         cmd = "bash";
-        args = ["-lc", "dotnet tool install -g Stride.Launcher || echo 'Install .NET 8 SDK first to install Stride'"];
+        args = ["-lc", `if command -v dotnet >/dev/null 2>&1; then dotnet tool install -g Stride.Launcher; fi; [ -d "${strideDir}" ] || git clone --depth 1 https://github.com/stride3d/stride.git "${strideDir}"`];
       }
     } else if (engine === "o3de") {
+      const enginesBase = DATA_DIR ? path.join(DATA_DIR, "engines") : path.join(os.homedir(), ".iegravity", "engines");
+      const o3deDir = path.join(enginesBase, "o3de");
+      fs.mkdirSync(enginesBase, { recursive: true });
       if (process.platform === "win32") {
         cmd = "winget";
         args = ["install", "--id", "Open3DFoundation.O3DE", "-e", "--accept-source-agreements", "--accept-package-agreements"];
       } else {
         cmd = "bash";
-        args = ["-lc", "git clone --depth 1 https://github.com/o3de/o3de.git /data/engines/o3de || git clone --depth 1 https://github.com/o3de/o3de.git ~/o3de"];
+        args = ["-lc", `[ -d "${o3deDir}" ] || git clone --depth 1 https://github.com/o3de/o3de.git "${o3deDir}"`];
       }
     } else if (pipPackages[engine]) {
       cmd = process.platform === "win32" ? "python" : "python3";
