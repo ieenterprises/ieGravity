@@ -672,14 +672,32 @@ async function handleApi(req, res, url) {
 
   if (req.method === "POST" && pathname === "/api/engines/install") {
     const body = await readJson(req);
-    const { engine } = body;
+    const engine = String(body.engine || "").trim();
     if (!engine) return sendJson(res, 400, { error: "Engine id is required" });
 
     const send = startSse(res);
     const jobId = crypto.randomUUID();
-    const child = spawn(CLI_PATH, ["engines-install", "--engine", String(engine), "--json"], {
+    let cmd = CLI_PATH;
+    let args = ["engines-install", "--engine", engine, "--json"];
+    const pipPackages = { frida: "frida-tools", mitmproxy: "mitmproxy", unblob: "unblob", binwalk: "binwalk" };
+
+    if (engine === "rust") {
+      if (process.platform === "win32") {
+        cmd = "winget";
+        args = ["install", "--id", "Rustlang.Rustup", "-e", "--accept-source-agreements", "--accept-package-agreements"];
+      } else {
+        cmd = "bash";
+        args = ["-lc", "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"];
+      }
+    } else if (pipPackages[engine]) {
+      cmd = process.platform === "win32" ? "python" : "python3";
+      args = ["-m", "pip", "install", "--upgrade", pipPackages[engine]];
+    }
+
+    const child = spawn(cmd, args, {
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
+      env: getCliEnv(),
     });
     activeJobs.set(jobId, child);
     send("started", { jobId, engine });

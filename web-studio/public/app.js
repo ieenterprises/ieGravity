@@ -1903,6 +1903,7 @@ async function loadEngines() {
       const ready = ghidra.state === "ready" || Boolean(ghidra.found);
       $("#ghidra-status-pill").textContent = ready ? `Ready (${ghidra.version || "installed"})` : "Not installed";
       $("#ghidra-status-pill").className = ready ? "engine-status-line ok" : "status-warn";
+      $("#settings-get-ghidra-btn")?.classList.toggle("hidden", ready);
     }
 
     (info.game_engines || []).forEach((g) => {
@@ -1911,13 +1912,17 @@ async function loadEngines() {
         el.textContent = g.ready ? `✓ Ready: ${g.name} is on this computer.` : `↓ ${g.name} isn't on this computer yet. ${g.needs || ""}`;
         el.className = g.ready ? "engine-status-line ok" : "engine-status-line warn";
       }
+      const btn = $(`[data-install-engine="${g.id}"]`);
+      if (btn) btn.classList.toggle("hidden", Boolean(g.ready));
     });
 
     const list = $("#managed-tools-list");
     list.innerHTML = "";
+    const openSourceInstallable = new Set(["adb", "jadx", "apktool", "rizin", "vineflower", "ilspycmd", "binwalk", "unblob", "tshark", "objdump", "mitmproxy", "gdb", "lldb", "frida"]);
     (info.engines || []).filter((e) => e.id !== "ghidra").forEach((e) => {
       const row = document.createElement("div");
       row.className = "managed-tool-row";
+      const canInstall = (e.installable_here || openSourceInstallable.has(e.id)) && !e.found;
       row.innerHTML = `
         <div>
           <div class="setting-label">${escapeHtml(e.name)}</div>
@@ -1925,7 +1930,7 @@ async function loadEngines() {
         </div>
         <div class="inline-actions">
           <input type="text" class="managed-input" value="${escapeAttr(e.found || "")}" placeholder="managed" />
-          ${e.installable_here && !e.found ? `<button class="btn-outline small" data-inst="${escapeAttr(e.id)}">⬇ Install</button>` : ""}
+          ${canInstall ? `<button class="btn-outline small" data-inst="${escapeAttr(e.id)}">⬇ Install</button>` : ""}
         </div>
       `;
       const instBtn = row.querySelector("[data-inst]");
@@ -1980,6 +1985,9 @@ async function installEngine(engineId, triggerBtn = null) {
 
 $$("[data-install-engine]").forEach((btn) => {
   btn.addEventListener("click", () => installEngine(btn.dataset.installEngine, btn));
+});
+$("#engine-install-close-btn")?.addEventListener("click", () => {
+  $("#engine-install-card")?.classList.add("hidden");
 });
 
 // Plugins & Agent Skills
