@@ -664,10 +664,24 @@ async function handleApi(req, res, url) {
     });
   }
 
-  // Engines (real engines-list / engines-install)
+  // Engines (real engines-list / engines-install + Stride & O3DE)
   if (req.method === "GET" && pathname === "/api/engines") {
     const out = await runCli(["engines-list", "--json"]);
-    return sendJson(res, 200, { ok: out.code === 0, data: parseJsonSafe(out.stdout)?.result || null });
+    const info = parseJsonSafe(out.stdout)?.result || null;
+    if (info && Array.isArray(info.game_engines)) {
+      const hasCmd = (cmd) => {
+        try {
+          const r = spawn(process.platform === "win32" ? "where" : "which", [cmd], { windowsHide: true });
+          return new Promise((res) => r.on("close", (c) => res(c === 0)));
+        } catch { return Promise.resolve(false); }
+      };
+      const [strideReady, o3deReady] = await Promise.all([hasCmd("stride"), hasCmd("o3de")]);
+      info.game_engines.push(
+        { id: "stride", name: "Stride", ready: strideReady, needs: "Open-source MIT C# 2D/3D engine (no account needed)." },
+        { id: "o3de", name: "O3DE", ready: o3deReady, needs: "Open-source Apache-2.0 AAA 3D engine (no account needed)." }
+      );
+    }
+    return sendJson(res, 200, { ok: out.code === 0, data: info });
   }
 
   if (req.method === "POST" && pathname === "/api/engines/install") {
@@ -688,6 +702,22 @@ async function handleApi(req, res, url) {
       } else {
         cmd = "bash";
         args = ["-lc", "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"];
+      }
+    } else if (engine === "stride") {
+      if (process.platform === "win32") {
+        cmd = "winget";
+        args = ["install", "--id", "Stride.Stride", "-e", "--accept-source-agreements", "--accept-package-agreements"];
+      } else {
+        cmd = "bash";
+        args = ["-lc", "dotnet tool install -g Stride.Launcher || echo 'Install .NET 8 SDK first to install Stride'"];
+      }
+    } else if (engine === "o3de") {
+      if (process.platform === "win32") {
+        cmd = "winget";
+        args = ["install", "--id", "Open3DFoundation.O3DE", "-e", "--accept-source-agreements", "--accept-package-agreements"];
+      } else {
+        cmd = "bash";
+        args = ["-lc", "git clone --depth 1 https://github.com/o3de/o3de.git /data/engines/o3de || git clone --depth 1 https://github.com/o3de/o3de.git ~/o3de"];
       }
     } else if (pipPackages[engine]) {
       cmd = process.platform === "win32" ? "python" : "python3";
