@@ -16,6 +16,26 @@ const UPLOAD_DIR = DATA_DIR ? path.join(DATA_DIR, "uploads") : path.join(os.tmpd
 const WB_PROJECT_DIR = DATA_DIR ? path.join(DATA_DIR, "workbench.cany") : path.join(os.tmpdir(), "craft-studio-workbench.cany");
 const SKILLS_DIR = DATA_DIR ? path.join(DATA_DIR, "skills") : path.join(os.homedir(), ".iegravity", "skills");
 const SKILLS_STATE_FILE = DATA_DIR ? path.join(DATA_DIR, "skills-state.json") : path.join(os.homedir(), ".iegravity", "skills-state.json");
+const IMAGE_API_CONFIG_FILE = DATA_DIR ? path.join(DATA_DIR, "config", "image-api.json") : path.join(os.homedir(), ".iegravity", "image-api.json");
+
+function readImageApiConfig() {
+  try {
+    if (fs.existsSync(IMAGE_API_CONFIG_FILE)) {
+      const raw = JSON.parse(fs.readFileSync(IMAGE_API_CONFIG_FILE, "utf8"));
+      return {
+        apiUrl: String(raw.apiUrl || "https://ai.iecloudbase.com/v1").trim(),
+        model: String(raw.model || "black-forest-labs/FLUX-2-pro").trim(),
+        apiKey: String(raw.apiKey || "").trim(),
+      };
+    }
+  } catch {}
+  return { apiUrl: "https://ai.iecloudbase.com/v1", model: "black-forest-labs/FLUX-2-pro", apiKey: "" };
+}
+
+function writeImageApiConfig(cfg) {
+  fs.mkdirSync(path.dirname(IMAGE_API_CONFIG_FILE), { recursive: true });
+  fs.writeFileSync(IMAGE_API_CONFIG_FILE, JSON.stringify(cfg, null, 2));
+}
 
 if (DATA_DIR) {
   fs.mkdirSync(DEFAULT_PROJECTS_DIR, { recursive: true });
@@ -1283,26 +1303,128 @@ async function handleApi(req, res, url) {
 
   // Plugins (real plugins-list / plugins-add / plugins-test / plugins-remove)
   if (req.method === "GET" && pathname === "/api/local-media/status") {
-    const rawComfy = url.searchParams.get("comfyUrl") || "http://127.0.0.1:8188";
-    const comfyBase = String(rawComfy).trim().replace(/\/+$/, "");
-    const checkHttp = async (targetUrl) => {
-      try {
-        const ac = new AbortController();
-        const t = setTimeout(() => ac.abort(), 1500);
-        const r = await fetch(targetUrl, { signal: ac.signal });
-        clearTimeout(t);
-        return r.ok;
-      } catch { return false; }
-    };
     const checkCmd = (cmd) => new Promise((resolve) => {
       const r = spawn(process.platform === "win32" ? "where" : "which", [cmd], { windowsHide: true, env: getCliEnv() });
       r.on("close", (c) => resolve(c === 0));
     });
-    const [comfyRunning, blenderInstalled] = await Promise.all([
-      checkHttp(`${comfyBase}/system_stats`),
-      checkCmd("blender"),
-    ]);
-    return sendJson(res, 200, { ok: true, comfyui: comfyRunning, blender: blenderInstalled, comfyUrl: comfyBase });
+    const blenderInstalled = await checkCmd("blender");
+    const imgCfg = readImageApiConfig();
+    const imageApiConfigured = Boolean(imgCfg.apiKey || process.env.IECLOUDBASE_API_KEY || process.env.DEEPINFRA_API_KEY);
+    return sendJson(res, 200, {
+      ok: true,
+      blender: blenderInstalled,
+      imageApiConfigured,
+      imageModel: imgCfg.model,
+    });
+  }
+
+  if (req.method === "GET" && pathname === "/api/media/config") {
+    const cfg = readImageApiConfig();
+    const envKey = process.env.IECLOUDBASE_API_KEY || process.env.DEEPINFRA_API_KEY || "";
+    const effectiveKey = cfg.apiKey || envKey;
+    return sendJson(res, 200, {
+      ok: true,
+      apiUrl: cfg.apiUrl,
+      model: cfg.model,
+      hasKey: Boolean(effectiveKey),
+      maskedKey: effectiveKey ? `••••${effectiveKey.slice(-4)}` : "",
+      fromEnv: !cfg.apiKey && Boolean(envKey),
+    });
+  }
+
+  if (req.method === "POST" && pathname === "/api/media/config") {
+    const body = await readJson(req);
+    const prev = readImageApiConfig();
+    const apiUrl = String(body.apiUrl || prev.apiUrl || "https://ai.iecloudbase.com/v1").trim().replace(/\/+$/, "");
+    const model = String(body.model || prev.model || "black-forest-labs/FLUX-2-pro").trim();
+    const apiKey = body.clearKey ? "" : (body.apiKey !== undefined && String(body.apiKey).trim() ? String(body.apiKey).trim() : prev.apiKey);
+    const next = { apiUrl, model, apiKey };
+    writeImageApiConfig(next);
+
+    let testResult = null;
+    if (body.test) {
+      const effectiveKey = apiKey || process.env.IECLOUDBASE_API_KEY || process.env.DEEPINFRA_API_KEY || "";
+      if (!effectiveKey) {
+        testResult = { ok: false, error: "No API key provided." };
+      } else {
+        try {
+          const ac = new AbortController();
+          const t = setTimeout(() => ac.abort(), 5000);
+          const r = await fetch(`${apiUrl}/models`, {
+            headers: { Authorization: `Bearer ${effectiveKey}` },
+            signal: ac.signal,
+          });
+          clearTimeout(t);
+          testResult = r.ok ? { ok: true, status: r.status } : { ok: false, status: r.status, error: `HTTP ${r.status}` };
+        } catch (err) {
+          testResult = { ok: false, error: err?.message || "Connection failed" };
+        }
+      }
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      apiUrl: next.apiUrl,
+      model: next.model,
+      hasKey: Boolean(next.apiKey || process.env.IECLOUDBASE_API_KEY || process.env.DEEPINFRA_API_KEY),
+      testResult,
+    });
+  }
+
+  if (req.method === "POST" && pathname === "/api/media/generate-image") {
+    const body = await readJson(req);
+    const cfg = readImageApiConfig();
+    const apiUrl = String(body.apiUrl || cfg.apiUrl || "https://ai.iecloudbase.com/v1").trim().replace(/\/+$/, "");
+    const model = String(body.model || cfg.model || "black-forest-labs/FLUX-2-pro").trim();
+    const apiKey = String(body.apiKey || cfg.apiKey || process.env.IECLOUDBASE_API_KEY || process.env.DEEPINFRA_API_KEY || "").trim();
+    const prompt = String(body.prompt || "").trim();
+    if (!prompt) return sendJson(res, 400, { ok: false, error: "Missing prompt" });
+    if (!apiKey) return sendJson(res, 400, { ok: false, error: "No ieCloudbase / FLUX API key configured. Add it in Settings -> AI." });
+
+    try {
+      const r = await fetch(`${apiUrl}/images/generations`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model,
+          prompt,
+          n: 1,
+          size: String(body.size || "1024x1024"),
+          response_format: "b64_json",
+        }),
+      });
+      const data = await r.json().catch(() => null);
+      if (!r.ok) {
+        const msg = data?.error?.message || data?.detail || `HTTP ${r.status}`;
+        return sendJson(res, 502, { ok: false, error: `Image API error: ${msg}` });
+      }
+      const item = data?.data?.[0];
+      let buf = null;
+      if (item?.b64_json) {
+        buf = Buffer.from(item.b64_json, "base64");
+      } else if (item?.url) {
+        const imgRes = await fetch(item.url);
+        if (!imgRes.ok) return sendJson(res, 502, { ok: false, error: `Failed to download generated image (${imgRes.status})` });
+        buf = Buffer.from(await imgRes.arrayBuffer());
+      } else {
+        return sendJson(res, 502, { ok: false, error: "Image API returned no image data" });
+      }
+
+      const rawName = String(body.filename || `flux-${Date.now()}.png`).trim();
+      const baseName = path.basename(rawName).replace(/[^a-zA-Z0-9._-]+/g, "_") || `flux-${Date.now()}.png`;
+      const safeName = /\.(png|jpe?g|webp)$/i.test(baseName) ? baseName : `${baseName}.png`;
+      const outDir = body.projectDir
+        ? path.join(path.resolve(String(body.projectDir)), "app", "public", "images")
+        : path.join(UPLOAD_DIR, "generated-images");
+      fs.mkdirSync(outDir, { recursive: true });
+      const absPath = path.join(outDir, safeName);
+      fs.writeFileSync(absPath, buf);
+      return sendJson(res, 200, { ok: true, path: `images/${safeName}`, absPath, model });
+    } catch (err) {
+      return sendJson(res, 502, { ok: false, error: err?.message || "Image generation failed" });
+    }
   }
 
   if (req.method === "GET" && pathname === "/api/plugins") {
@@ -2093,8 +2215,13 @@ function resolveFrameworkBuild(buildWith, requestText) {
 }
 
     const { effectiveBuildWith, frameworkHint } = resolveFrameworkBuild(buildWith, finalRequestText);
+    const imgCfg = readImageApiConfig();
+    const hasImageApi = Boolean(imgCfg.apiKey || process.env.IECLOUDBASE_API_KEY || process.env.DEEPINFRA_API_KEY);
+    const fluxHint = hasImageApi
+      ? ` Call POST http://127.0.0.1:${PORT}/api/media/generate-image with JSON {"projectDir":"${(projectFolder || "").replace(/\\/g, "\\\\")}","prompt":"...","filename":"hero.png"} to generate real 2D FLUX images (${imgCfg.model}) directly into app/public/images/.`
+      : "";
     const localMediaHint = localAssets
-      ? `\n[Local 2D & 3D Assets Enabled ($0 local)]: Use local ComfyUI (${comfyuiUrl || "http://127.0.0.1:8188"}) / comfy-mcp for photorealistic 2D images, and TRELLIS / Hunyuan3D-2 / TripoSR / Blender MCP for organic 3D .glb meshes, saving generated files into app/public/ with relative paths.`
+      ? `\n[2D & 3D Assets Enabled]: Use Blender / Three.js for 3D .glb meshes and scenes, saving generated files into app/public/ with relative paths.${fluxHint}`
       : "";
     const enrichedRequest = finalRequestText + frameworkHint + localMediaHint + (skillCtx ? `\n\n${skillCtx}` : "");
     const args = [

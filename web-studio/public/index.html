@@ -625,12 +625,12 @@
             </div>
 
             <div class="proj-side-card proj-card-assets">
-              <div class="proj-card-title">Local 2D &amp; 3D assets</div>
+              <div class="proj-card-title">2D &amp; 3D assets</div>
               <div class="inline-actions mt-6">
                 <label class="switch"><input id="proj-gen-assets" type="checkbox" /><span class="slider"></span></label>
                 <span class="setting-label" style="font-size:13px;">Generate custom pictures and 3D models</span>
               </div>
-              <div class="setting-desc mt-6">Free &amp; local via ComfyUI + FLUX (2D), TRELLIS / Hunyuan3D / TripoSR / Blender (3D), and Three.js worlds ($0 cost). Off, builds without generated media.</div>
+              <div class="setting-desc mt-6">Uses ieCloudbase FLUX (2D), Blender (3D), and Three.js worlds when enabled. Off, builds without generated media.</div>
             </div>
 
             <div class="proj-side-card proj-card-actions">
@@ -1068,15 +1068,24 @@
 
           <!-- TAB: AI -->
           <div id="stab-ai" class="settings-pane">
-            <div class="section-heading">Local 2D &amp; 3D Asset Engines</div>
-            <div class="setting-desc mb-8">Free, open-source local engines for photorealistic 2D images (ComfyUI + FLUX) and organic 3D .glb meshes (TRELLIS, Hunyuan3D-2, TripoSR, Blender) — $0 cost.</div>
+            <div class="section-heading">2D &amp; 3D Asset Engines</div>
+            <div class="setting-desc mb-8">Photorealistic 2D images via ieCloudbase FLUX and 3D .glb meshes via local Blender &amp; Three.js.</div>
             <div class="inline-actions mb-8" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
-              <span id="ai-local-media-status" class="ag-task-status">Checking ComfyUI &amp; Blender…</span>
+              <span id="ai-local-media-status" class="ag-task-status">Checking Blender &amp; FLUX 2D…</span>
               <button type="button" id="ai-open-plugins-media-btn" class="text-link-btn">Open 2D/3D MCP Presets →</button>
             </div>
-            <div class="setting-label mb-6">ComfyUI Server URL (for FLUX 2D &amp; 3D nodes)</div>
-            <div class="inline-actions mb-6"><input id="comfyui-url-input" type="text" value="http://127.0.0.1:8188" placeholder="http://127.0.0.1:8188" class="flex-1" /><button id="comfyui-save-btn" type="button" class="btn-outline">Save &amp; Test</button></div>
-            <div id="comfyui-status-msg" class="setting-desc mb-6">Runs locally at $0. Enable the toggle in the project panel to use generated media.</div>
+            <div class="setting-label mb-6" style="margin-top:12px;">ieCloudbase / FLUX 2D Image API (No GPU server needed)</div>
+            <div class="inline-actions mb-6" style="gap:6px;flex-wrap:wrap;">
+              <input id="image-api-url" type="text" value="https://ai.iecloudbase.com/v1" placeholder="https://ai.iecloudbase.com/v1" class="flex-1" />
+              <select id="image-api-model" class="flex-1">
+                <option value="black-forest-labs/FLUX-2-pro">black-forest-labs/FLUX-2-pro</option>
+                <option value="black-forest-labs/FLUX-2-max">black-forest-labs/FLUX-2-max</option>
+                <option value="black-forest-labs/FLUX-2-klein-9b">black-forest-labs/FLUX-2-klein-9b</option>
+                <option value="black-forest-labs/FLUX-1.1-pro">black-forest-labs/FLUX-1.1-pro</option>
+              </select>
+            </div>
+            <div class="inline-actions mb-6"><input id="image-api-key" type="password" placeholder="ieCloudbase API key (sk-...)" class="flex-1" /><button id="image-api-save-btn" type="button" class="btn-outline">Save &amp; Test</button></div>
+            <div id="image-api-status" class="setting-desc mb-6">Calls your ieCloudbase FLUX 2D endpoint directly when generating images.</div>
 
             <div class="section-heading mt-18">Your brains</div>
             <div id="ai-configured-list" class="ai-configured-list"><div class="setting-desc">No AI is set up yet.</div></div>
@@ -1138,7 +1147,6 @@
               <button type="button" class="idea-chip" data-quick-skill="websites-to-worlds-skills">+ Install 3D World Building</button>
               <button type="button" class="idea-chip" data-quick-skill="reelfactory">+ Install ReelFactory</button>
               <button type="button" class="idea-chip" data-quick-skill="find-skills">+ Install Find-Skills</button>
-              <button type="button" class="idea-chip" data-quick-skill="comfyui-flux-image-gen">+ Install ComfyUI / FLUX</button>
               <button type="button" class="idea-chip" data-quick-skill="local-3d-mesh-gen">+ Install 3D Mesh (TRELLIS/Hunyuan3D)</button>
               <button type="button" class="idea-chip" data-quick-skill="blender-3d-mcp">+ Install Blender Skills</button>
             </div>
@@ -1159,11 +1167,10 @@
             <div class="section-heading">MCP Plugins</div>
             <div class="setting-desc mb-12">Plugins add external MCP server tools (a command or an https:// address).</div>
             <div id="local-media-status-row" class="setting-desc mb-10" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-              <span><strong>Free Local 2D &amp; 3D Presets:</strong></span>
-              <span id="local-media-status-pill" class="ag-task-status">Checking local ComfyUI &amp; Blender…</span>
+              <span><strong>2D &amp; 3D MCP Presets:</strong></span>
+              <span id="local-media-status-pill" class="ag-task-status">Checking Blender &amp; FLUX 2D…</span>
             </div>
             <div class="inline-actions mb-12" style="flex-wrap:wrap;gap:6px;">
-              <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="comfyui_mcp" data-mcp-cmd="uvx" data-mcp-args="comfy-mcp" title="Comfy-Org/comfy-mcp (FLUX 2D Photos)">+ ComfyUI / FLUX (2D)</button>
               <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="trellis_3d_mcp" data-mcp-cmd="uvx" data-mcp-args="trellis-mcp" title="microsoft/TRELLIS &amp; Hunyuan3D-2 (3D Meshes)">+ TRELLIS / Hunyuan3D</button>
               <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="triposr_3d_mcp" data-mcp-cmd="uvx" data-mcp-args="3d-agent-mcp" title="VAST-AI-Research/TripoSR (Fast 3D Meshes)">+ TripoSR (3D)</button>
               <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="blender_mcp" data-mcp-cmd="uvx" data-mcp-args="blender-mcp" title="Blender MCP (Local 3D Modeling)">+ Blender MCP</button>

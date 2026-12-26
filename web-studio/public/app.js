@@ -1214,7 +1214,6 @@ async function openActiveProject(name, target, request, projectFolder = null) {
       backend: state.activeBackend || null,
       buildWith: state.buildWith || "auto",
       localAssets: Boolean($("#proj-gen-assets")?.checked),
-      comfyuiUrl: localStorage.getItem("iegravity_comfyui_url") || "http://127.0.0.1:8188",
       mode: state.settings.inspectionMode,
       allowRun: !state.settings.askFirst,
     }, (ev, data) => {
@@ -1362,7 +1361,6 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
         rounds: state.settings.rounds, backend: state.activeBackend || null,
         buildWith: state.buildWith || "auto",
         localAssets: Boolean($("#proj-gen-assets")?.checked),
-        comfyuiUrl: localStorage.getItem("iegravity_comfyui_url") || "http://127.0.0.1:8188",
         mode: state.settings.inspectionMode, allowRun: !state.settings.askFirst,
       }
     : {
@@ -2284,7 +2282,7 @@ settingsModal.addEventListener("click", (e) => { if (e.target === settingsModal)
 function switchSettingsTab(tab) {
   $$(".settings-tab").forEach((t) => t.classList.toggle("active", t.dataset.settingsTab === tab));
   $$(".settings-pane").forEach((p) => p.classList.toggle("active", p.id === `stab-${tab}`));
-  if (tab === "ai") { loadBackends(); loadLocalMediaStatus(); }
+  if (tab === "ai") { loadBackends(); loadLocalMediaStatus(); loadImageApiConfig(); }
   if (tab === "engines") loadEngines();
   if (tab === "plugins") loadPlugins();
 }
@@ -2552,19 +2550,18 @@ $$("[data-quick-skill]").forEach((btn) => {
 async function loadLocalMediaStatus() {
   const pill = $("#local-media-status-pill");
   const aiPill = $("#ai-local-media-status");
-  const comfyUrl = (localStorage.getItem("iegravity_comfyui_url") || "http://127.0.0.1:8188").trim();
   try {
-    const res = await fetch(`/api/local-media/status?comfyUrl=${encodeURIComponent(comfyUrl)}`);
+    const res = await fetch("/api/local-media/status");
     const data = await res.json();
-    const comfy = data.comfyui ? `ComfyUI: Connected` : `ComfyUI: Not reachable`;
     const blender = data.blender ? "Blender: Installed" : "Blender: Not found";
-    const text = `${comfy} · ${blender}`;
-    const cls = `ag-task-status ${(data.comfyui || data.blender) ? "running" : ""}`;
+    const flux = data.imageApiConfigured ? "FLUX 2D: Ready" : "FLUX 2D: API key needed";
+    const text = `${blender} · ${flux}`;
+    const cls = `ag-task-status ${(data.blender || data.imageApiConfigured) ? "running" : ""}`;
     if (pill) { pill.textContent = text; pill.className = cls; }
     if (aiPill) { aiPill.textContent = text; aiPill.className = cls; }
   } catch {
-    if (pill) pill.textContent = "Local status unavailable";
-    if (aiPill) aiPill.textContent = "Local status unavailable";
+    if (pill) pill.textContent = "Media status unavailable";
+    if (aiPill) aiPill.textContent = "Media status unavailable";
   }
 }
 
@@ -2576,21 +2573,52 @@ if (genAssetsToggle) {
   });
 }
 
-const comfyInput = $("#comfyui-url-input");
-if (comfyInput) {
-  comfyInput.value = localStorage.getItem("iegravity_comfyui_url") || "http://127.0.0.1:8188";
-}
-$("#comfyui-save-btn")?.addEventListener("click", async () => {
-  const url = ($("#comfyui-url-input")?.value || "http://127.0.0.1:8188").trim();
-  localStorage.setItem("iegravity_comfyui_url", url);
-  const msg = $("#comfyui-status-msg");
-  if (msg) msg.textContent = `Saved ${url}. Checking status…`;
-  await loadLocalMediaStatus();
-  const st = $("#ai-local-media-status")?.textContent || "";
-  if (msg) msg.textContent = `Saved ${url} (${st}).`;
-});
 $("#ai-open-plugins-media-btn")?.addEventListener("click", () => {
   openSettings("plugins");
+});
+
+async function loadImageApiConfig() {
+  try {
+    const res = await fetch("/api/media/config");
+    const data = await res.json();
+    if (!data.ok) return;
+    if ($("#image-api-url")) $("#image-api-url").value = data.apiUrl || "https://ai.iecloudbase.com/v1";
+    if ($("#image-api-model") && data.model) $("#image-api-model").value = data.model;
+    if ($("#image-api-key") && data.hasKey) $("#image-api-key").placeholder = `Saved (${data.maskedKey}) — enter new key to replace`;
+    if ($("#image-api-status")) {
+      $("#image-api-status").textContent = data.hasKey
+        ? `Ready (${data.model} via ${data.apiUrl}).`
+        : "No API key saved yet. Paste your ieCloudbase API key to enable FLUX 2D image generation.";
+    }
+  } catch {}
+}
+
+$("#image-api-save-btn")?.addEventListener("click", async () => {
+  const apiUrl = ($("#image-api-url")?.value || "https://ai.iecloudbase.com/v1").trim();
+  const model = ($("#image-api-model")?.value || "black-forest-labs/FLUX-2-pro").trim();
+  const apiKey = ($("#image-api-key")?.value || "").trim();
+  const statusEl = $("#image-api-status");
+  if (statusEl) statusEl.textContent = "Saving & testing ieCloudbase FLUX connection…";
+  try {
+    const res = await fetch("/api/media/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ apiUrl, model, apiKey: apiKey || undefined, test: true }),
+    });
+    const data = await res.json();
+    if ($("#image-api-key") && apiKey) $("#image-api-key").value = "";
+    if (statusEl) {
+      if (data.testResult?.ok) {
+        statusEl.textContent = `Connected! Saved ${data.model} via ${data.apiUrl}.`;
+      } else {
+        statusEl.textContent = `Saved ${data.model} (${data.testResult?.error || "Test failed"}).`;
+      }
+    }
+    await loadImageApiConfig();
+    await loadLocalMediaStatus();
+  } catch (err) {
+    if (statusEl) statusEl.textContent = `Failed to save: ${err.message}`;
+  }
 });
 
 $$(".local-mcp-preset").forEach((btn) => {
