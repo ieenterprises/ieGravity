@@ -3680,9 +3680,34 @@ const server = http.createServer(async (req, res) => {
         path.join(projectDir, "app", "src"),
         path.join(projectDir, "app"),
         path.join(projectDir, "dist"),
+        path.join(projectDir, "build"),
+        path.join(projectDir, "out"),
         projectDir,
       ];
-      const serveRoot = candidates.find((dir) => fs.existsSync(path.join(dir, "index.html"))) || path.join(projectDir, "app");
+      const serveRoot = candidates.find((dir) => fs.existsSync(path.join(dir, "index.html"))) || null;
+      if (!serveRoot) {
+        const appPkgDir = fs.existsSync(path.join(projectDir, "app", "package.json"))
+          ? path.join(projectDir, "app")
+          : (fs.existsSync(path.join(projectDir, "package.json")) ? projectDir : null);
+        if (appPkgDir) {
+          const dynPort = await ensureDynamicPreviewPort(appPkgDir);
+          if (dynPort) {
+            const subPath = parts.filter((p) => p !== "index.html").join("/");
+            const targetUrl = `http://127.0.0.1:${dynPort}/${subPath}`;
+            try {
+              const pr = await fetch(targetUrl, { headers: { accept: req.headers.accept || "*/*" } });
+              const buf = Buffer.from(await pr.arrayBuffer());
+              res.writeHead(pr.status, {
+                "Content-Type": pr.headers.get("content-type") || "text/html; charset=utf-8",
+                "Cache-Control": "no-store",
+              });
+              res.end(buf);
+              return;
+            } catch {}
+          }
+        }
+        res.writeHead(404); res.end(`Preview file not found in ${path.join(projectDir, "app")}`); return;
+      }
       const rel = parts.join("/") || "index.html";
       const target = path.normalize(path.join(serveRoot, rel));
       if (!target.startsWith(path.normalize(serveRoot)) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
@@ -3716,6 +3741,55 @@ const server = http.createServer(async (req, res) => {
     }
   }
 });
+
+const previewServers = new Map();
+
+async function ensureDynamicPreviewPort(appDir) {
+  const key = path.resolve(appDir);
+  const existing = previewServers.get(key);
+  if (existing && existing.port && !existing.exited) return existing.port;
+
+  const pkgPath = path.join(key, "package.json");
+  if (!fs.existsSync(pkgPath)) return null;
+  const pkg = parseJsonSafe(fs.readFileSync(pkgPath, "utf8")) || {};
+  const scripts = pkg.scripts || {};
+  const hasNextBuild = fs.existsSync(path.join(key, ".next", "BUILD_ID"));
+  const scriptName = hasNextBuild && scripts.start ? "start" : (scripts.dev ? "dev" : (scripts.start ? "start" : null));
+  if (!scriptName) return null;
+
+  const net = await import("node:net");
+  const freePort = await new Promise((resolve) => {
+    const s = net.createServer();
+    s.listen(0, "127.0.0.1", () => {
+      const p = s.address().port;
+      s.close(() => resolve(p));
+    });
+  });
+
+  const isWin = process.platform === "win32";
+  const npmArgs = ["run", scriptName, "--", "-p", String(freePort)];
+  const child = spawn(isWin ? "npm.cmd" : "npm", npmArgs, {
+    cwd: key,
+    windowsHide: true,
+    shell: isWin,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, PORT: String(freePort), HOSTNAME: "127.0.0.1" },
+  });
+  const entry = { port: freePort, child, exited: false };
+  child.on("close", () => { entry.exited = true; previewServers.delete(key); });
+  previewServers.set(key, entry);
+
+  // Wait up to 10s for port to accept connections
+  for (let i = 0; i < 20; i++) {
+    if (entry.exited) return null;
+    try {
+      const r = await fetch(`http://127.0.0.1:${freePort}/`);
+      if (r.status < 500) return freePort;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return freePort;
+}
 
 server.listen(PORT, HOST, () => {
   console.log(`ieGravity listening at http://${HOST}:${PORT}/`);

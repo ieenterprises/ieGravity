@@ -869,7 +869,18 @@ async function openHomeChat(reqText, ctx = {}) {
         if (data.text && !data.text.includes("tokens in") && !data.text.startsWith("Matched skills:")) {
           acc += (acc ? "\n" : "") + data.text;
           renderBuildLogInto(a, acc);
+          if (/web_search|fetch_url|read_file|list_files/.test(data.text)) {
+            setProjectStep("study", "Running", "active");
+          } else if (/build_app|write_file|edit_file/.test(data.text)) {
+            setProjectStep("study", "Done", "done");
+            setProjectStep("build", "Running", "active");
+          } else if (/run_command/.test(data.text)) {
+            setProjectStep("build", "Done", "done");
+            setProjectStep("check", "Running", "active");
+          }
         }
+      } else if (ev === "done" && data.code === 0 && acc.includes("🔧")) {
+        ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, "Done", "done"));
       }
       feed.scrollTop = feed.scrollHeight;
     });
@@ -1627,7 +1638,20 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
       if (data.text && !data.text.includes("tokens in")) {
         acc += (acc ? "\n" : "") + data.text;
         renderBuildLogInto(a, acc);
+        if (/web_search|fetch_url|read_file|list_files/.test(data.text)) {
+          setProjectStep("study", "Running", "active");
+        } else if (/build_app|write_file|edit_file/.test(data.text)) {
+          setProjectStep("study", "Done", "done");
+          setProjectStep("build", "Running", "active");
+        } else if (/run_command/.test(data.text)) {
+          setProjectStep("build", "Done", "done");
+          setProjectStep("check", "Running", "active");
+        }
       }
+    } else if (ev === "done" && endpoint === "/api/chat" && data.code === 0 && acc.includes("🔧")) {
+      ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, "Done", "done"));
+      $("#proj-panel-status").textContent = "Ready";
+      $("#proj-panel-status").className = "proj-status-pill";
     }
     feed.scrollTop = feed.scrollHeight;
   }).catch((err) => {
@@ -2490,7 +2514,18 @@ $("#wb-agent-form").addEventListener("submit", async (e) => {
         if (data.text && !data.text.includes("tokens in") && !data.text.startsWith("Matched skills:")) {
           acc += (acc ? "\n" : "") + data.text;
           renderBuildLogInto(a, acc);
+          if (/web_search|fetch_url|read_file|list_files/.test(data.text)) {
+            setProjectStep("study", "Running", "active");
+          } else if (/build_app|write_file|edit_file/.test(data.text)) {
+            setProjectStep("study", "Done", "done");
+            setProjectStep("build", "Running", "active");
+          } else if (/run_command/.test(data.text)) {
+            setProjectStep("build", "Done", "done");
+            setProjectStep("check", "Running", "active");
+          }
         }
+      } else if (ev === "done" && data.code === 0 && acc.includes("🔧")) {
+        ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, "Done", "done"));
       }
       feed.scrollTop = feed.scrollHeight;
     });
