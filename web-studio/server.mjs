@@ -84,7 +84,11 @@ function createBgTask({ title, kind = "terminal", command = "", cwd = "", isInte
   };
 
   if (isInteractive) {
-    pushLog("system", `PS ${workDir}>\n`);
+    if (process.platform === "win32") {
+      pushLog("system", `Windows PowerShell\nCopyright (C) Microsoft Corporation. All rights reserved.\n\nInstall the latest PowerShell for new features and improvements! https://aka.ms/PSWindows\n\nPS ${workDir}> `);
+    } else {
+      pushLog("system", `${workDir}$ `);
+    }
   } else if (command) {
     pushLog("system", `$ ${command}\n`);
   }
@@ -365,8 +369,66 @@ const SKILL_ALIASES = {
   hyperframes: "https://github.com/heygen-com/hyperframes.git",
 };
 
+const CORE_ENGINEERING_RULES = `[Core Engineering Rules — Antigravity Standard]
+- Write clean, modular, production-grade code: keep functions small and single-purpose, avoid duplicating logic, and handle edge cases and errors explicitly.
+- Follow the chosen framework's idiomatic architecture, file structure, and typing conventions; never fall back to toy or placeholder implementations.
+- Build polished, responsive, accessible UIs with consistent spacing, typography, contrast, and semantic HTML/ARIA.
+- Preserve existing unrelated comments and docstrings; never hardcode secrets or bypass security/access checks.
+- Verify your work before finishing: run the project's build/typecheck/lint/tests where applicable and only claim file paths, symbols, or behavior you directly created or verified.`;
+
+const BUILTIN_SKILLS = [
+  { id: "core-engineering-rules", source: "built-in", name: "core-engineering-rules", description: "Always-on Antigravity senior software engineering rules for code quality, modular architecture, UI polish, security, and verification.", body: CORE_ENGINEERING_RULES },
+  { id: "agy-customizations", source: "built-in", name: "agy-customizations", description: "Comprehensive guide and reference for the Antigravity Customization System: skills, rules, plugins, hooks, and MCP servers.", body: "Guide creation and discovery of skills (SKILL.md), rules, plugins, hooks, and MCP servers following standard frontmatter and workspace/global priority." },
+  { id: "antigravity-guide", source: "built-in", name: "antigravity-guide", description: "Guide and live docs workflow for Antigravity features, models, CLI, IDE, extensions, plans, and customizations.", body: "Explain and configure Antigravity / ieGravity features, AI backends, workspaces, plugins, and developer workflows accurately." },
+  { id: "automation", source: "built-in", name: "automation", description: "Interactive guide to design, create, verify, and troubleshoot scheduled background automations and recurring tasks.", body: "Design reliable recurring tasks with explicit schedules, idempotent steps, clear failure handling, and verification logs." },
+  { id: "conversations", source: "built-in", name: "conversations", description: "Manage local conversations programmatically over HTTP+JSON: create, list, rename, archive, pin, star, tag, and delete.", body: "Use structured HTTP+JSON endpoints for conversation lifecycle management with clean state persistence." },
+  { id: "document_deliverables", source: "built-in", name: "document_deliverables", description: "Produces and verifies spreadsheets (.xlsx), documents (.docx), slide decks (.pptx), and PDFs (.pdf).", body: "Generate clean, well-formatted Office and PDF deliverables and verify layout, formulas, and visual alignment before delivery." },
+  { id: "generative_ui", source: "built-in", name: "generative_ui", description: "Render rich interactive HTML widgets, diagrams, data visualizations, and interactive walkthroughs.", body: "Build self-contained, responsive, accessible HTML/CSS/JS widgets with crisp typography and clean interactive controls." },
+  { id: "mcp-app-development", source: "built-in", name: "mcp-app-development", description: "Build, package, and debug MCP Apps: MCP server tools whose results render as interactive UI in conversation or side pane.", body: "Implement MCP tools with clean JSON schemas, themed interactive views, and reliable error handling." },
+  { id: "migrate-agent-settings", source: "built-in", name: "migrate-agent-settings", description: "Migrates MCP servers, skills, slash commands, subagents, and instruction files from other coding agents into a plugin.", body: "Inspect source configs safely, map skills/rules/MCP entries without losing settings, and validate the migrated bundle." },
+  { id: "migrate-workflows", source: "built-in", name: "migrate-workflows", description: "Automatically migrate legacy workflows to modern skills across global and workspace configurations.", body: "Scan legacy workflows, generate clean SKILL.md files with YAML frontmatter, and preserve backups." },
+  { id: "permissioned-github", source: "built-in", name: "permissioned-github", description: "Guidelines for interacting with GitHub safely and requesting permissions when commands are restricted.", body: "Check git status, remote, and branch before pushing; never force-push or expose tokens." },
+  { id: "plugin", source: "built-in", name: "plugin", description: "Manage and create plugins — namespaced bundles of skills, agents, rules, MCP servers, and hooks.", body: "Package related skills, rules, and MCP configurations into a clean, toggleable plugin structure." },
+  { id: "run-workflow", source: "built-in", name: "run-workflow", description: "Write and run dynamic workflow scripts orchestrating parallel, pipeline, and staged agent work.", body: "Split large tasks into independent parallel or staged steps and aggregate verified outputs." },
+  { id: "swarm", source: "built-in", name: "swarm", description: "Coordinate multiple agents working in parallel on shared tasks with clear ownership and isolated workspaces.", body: "Define clear file ownership, acceptance criteria, and integration checks when coordinating parallel workers." },
+  { id: "swarm_monitor", source: "built-in", name: "swarm_monitor", description: "Monitor multi-agent swarm progress, detect stalled workers, and surface actionable status.", body: "Track worker states and report blockers concisely without interrupting active progress." },
+  { id: "swarm_pane", source: "built-in", name: "swarm_pane", description: "Manage Swarm UI overview goals, work groups, and progress summaries.", body: "Keep work groups, progress status, and deliverables synchronized in the overview." },
+  { id: "theme", source: "built-in", name: "theme", description: "Create, customize, and package UI theme plugins (color palettes, typography, syntax highlighting, and wallpapers).", body: "Design cohesive light/dark CSS variable palettes with accessible contrast ratios (WCAG AA+)." },
+  { id: "ui-plugin-navigation", source: "built-in", name: "ui-plugin-navigation", description: "Discover UI plugin panels relevant to the current task and surface quick actions to open them.", body: "Surface relevant workspace panels (Preview, Files, Terminal, Plugins) at the right moment." },
+  { id: "tavily-search", source: "global", name: "tavily-search", description: "Web search, fact verification, reading URLs, and gathering current documentation or sources.", body: "Use live web search and URL extraction for up-to-date docs, APIs, and facts beyond training data." },
+  { id: "tavily-research", source: "global", name: "tavily-research", description: "In-depth multi-source web research, market/technology analysis, and structured comparisons.", body: "Gather and cross-check multiple authoritative sources with citations before synthesizing conclusions." },
+  { id: "tavily-entity", source: "global", name: "tavily-entity", description: "Enrich a company, person, or organization record from authoritative web sources.", body: "Disambiguate entities by domain/location and populate structured fields from primary sources." },
+  { id: "tavily-list", source: "global", name: "tavily-list", description: "Build deduplicated structured tables of matches from web search results.", body: "Confirm schema columns, deduplicate entries by canonical domain/ID, and cite sources." },
+  { id: "tavily-monitor", source: "global", name: "tavily-monitor", description: "Build recurring web search or page extraction monitors with a saved baseline.", body: "Compare new results against a saved baseline and surface only meaningful changes." },
+  { id: "tavily-sdk", source: "global", name: "tavily-sdk", description: "Build production-ready Tavily integrations for web search, extraction, crawling, and research.", body: "Follow Tavily SDK best practices for API key handling, retries, rate limits, and structured outputs." },
+];
+
+let builtinSkillsSeeded = false;
 function ensureSkillsDir() {
   fs.mkdirSync(SKILLS_DIR, { recursive: true });
+  if (builtinSkillsSeeded) return;
+  builtinSkillsSeeded = true;
+  try {
+    const stateMap = fs.existsSync(SKILLS_STATE_FILE)
+      ? (parseJsonSafe(fs.readFileSync(SKILLS_STATE_FILE, "utf8")) || {})
+      : {};
+    let stateDirty = false;
+    for (const sk of BUILTIN_SKILLS) {
+      const dir = path.join(SKILLS_DIR, sk.id);
+      const mdPath = path.join(dir, "SKILL.md");
+      if (!fs.existsSync(mdPath)) {
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(mdPath, `---\nname: ${sk.name}\ndescription: ${sk.description}\n---\n\n# ${sk.name}\n\n${sk.body}\n`, "utf8");
+      }
+      if (!stateMap[sk.id]) {
+        stateMap[sk.id] = { enabled: true, source: sk.source };
+        stateDirty = true;
+      }
+    }
+    if (stateDirty) {
+      fs.writeFileSync(SKILLS_STATE_FILE, JSON.stringify(stateMap, null, 2));
+    }
+  } catch {}
 }
 
 function readSkillsState() {
@@ -450,7 +512,9 @@ function getActiveSkillsContext(userPrompt = "") {
 
   scored.sort((a, b) => b.score - a.score);
   const top = scored.slice(0, 4);
-  if (top.length === 0) return { context: "", picked: [] };
+  const rulesEnabled = skills.some((s) => s.id === "core-engineering-rules");
+  const rulesBlock = rulesEnabled ? `${CORE_ENGINEERING_RULES}\n\n` : "";
+  if (top.length === 0) return { context: rulesBlock, picked: [] };
 
   const blocks = [];
   const picked = [];
@@ -466,8 +530,8 @@ function getActiveSkillsContext(userPrompt = "") {
   }
 
   const context = blocks.length
-    ? `[Active ieGravity Agent Skills — follow these instructions]\n${blocks.join("\n\n")}\n\n[User Request]\n`
-    : "";
+    ? `${rulesBlock}[Active ieGravity Agent Skills — follow these instructions]\n${blocks.join("\n\n")}\n\n[User Request]\n`
+    : rulesBlock;
   return { context, picked };
 }
 
@@ -1128,15 +1192,30 @@ async function handleApi(req, res, url) {
     if (!snapData || !Array.isArray(snapData.files)) return sendJson(res, 500, { error: "Corrupted snapshot" });
 
     const targetSet = new Map(snapData.files);
-    const currentSnap = captureProjectSnapshot(projectDir);
+    const preserveTop = new Set(["craft.json", "feed.json", "transcript.json", "usage.json", "build-activity.log", ".iegravity-snapshots", "investigation.cany", "inbox", "capture"]);
     let restored = 0;
-    // Remove files created after the snapshot
-    for (const [rel] of currentSnap.entries()) {
-      if (!targetSet.has(rel)) {
-        const abs = path.join(projectDir, rel);
-        if (fs.existsSync(abs)) fs.unlinkSync(abs);
+
+    // Walk projectDir and remove any files (including binary/dist/build assets) not present in targetSet
+    function pruneExtraFiles(dir) {
+      let entries = [];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+      for (const d of entries) {
+        const full = path.join(dir, d.name);
+        const rel = path.relative(projectDir, full).replace(/\\/g, "/");
+        const topSeg = rel.split("/")[0];
+        if (preserveTop.has(topSeg) || d.name === "node_modules" || d.name === ".git") continue;
+        if (d.isDirectory()) {
+          pruneExtraFiles(full);
+          try {
+            if (fs.readdirSync(full).length === 0) fs.rmdirSync(full);
+          } catch {}
+        } else if (!targetSet.has(rel)) {
+          try { fs.unlinkSync(full); } catch {}
+        }
       }
     }
+    pruneExtraFiles(projectDir);
+
     // Restore all files from snapshot
     for (const [rel, content] of targetSet.entries()) {
       const abs = path.join(projectDir, rel);
@@ -1601,7 +1680,7 @@ async function handleApi(req, res, url) {
     const preSnapshot = detectedProjectDir && fs.existsSync(detectedProjectDir)
       ? captureProjectSnapshot(detectedProjectDir)
       : new Map();
-    const snapshotId = detectedProjectDir && fs.existsSync(detectedProjectDir)
+    let snapshotId = detectedProjectDir && fs.existsSync(detectedProjectDir)
       ? saveTurnSnapshot(detectedProjectDir, preSnapshot)
       : null;
 
@@ -1639,19 +1718,125 @@ async function handleApi(req, res, url) {
       }
     }
 
-    let effectiveBuildWith = buildWith && buildWith !== "auto" ? String(buildWith) : "";
-    if (!effectiveBuildWith) {
-      const reqLow = finalRequestText.toLowerCase();
-      if (/\b(website|landing\s*page|web\s*app|webpage|html|css|portfolio|store|shop|blog|dashboard|site)\b/i.test(reqLow) && !/\b(unity|unreal|godot|stride|o3de)\b/i.test(reqLow)) {
-        effectiveBuildWith = "Plain HTML and CSS";
-      } else if (/\b(game|snake|tetris|chess|platformer|shooter)\b/i.test(reqLow) && !/\b(unity|unreal)\b/i.test(reqLow)) {
-        effectiveBuildWith = /\bgodot\b/i.test(reqLow) ? "godot" : "Phaser";
-      }
-    }
-    const staticHint = effectiveBuildWith === "Plain HTML and CSS"
-      ? "\n[Note: Build as a static HTML/CSS/JS site with app/index.html as the entry point (no custom server binary required).]"
-      : "";
-    const enrichedRequest = finalRequestText + staticHint + (skillCtx ? `\n\n${skillCtx}` : "");
+const FRAMEWORK_SPECS = {
+  "Plain HTML and CSS": {
+    cliStack: "Plain HTML and CSS",
+    hint: "\n[Framework Blueprint: Plain HTML, CSS, and Vanilla JavaScript]\nBuild directly in app/ as a static site: app/index.html (entry point), app/style.css, and app/main.js (if interactivity is needed). No frameworks, no bundlers, no custom server binary required.",
+  },
+  "Next.js": {
+    cliStack: "Next.js",
+    hint: "\n[Framework Blueprint: Next.js (React + TypeScript + App Router)]\nMANDATORY: Build a real Next.js project in app/ (do NOT fall back to plain HTML/CSS/JS).\nRequired structure: app/package.json (with next, react, react-dom, typescript, @types/react, @types/node, and scripts: dev, build, start), app/tsconfig.json, app/next.config.mjs (or next.config.ts), app/src/app/layout.tsx, app/src/app/page.tsx, app/src/app/globals.css, and modular components under app/src/components/. Run `npm install` and `npm run build` inside app/ to verify zero TypeScript/build errors.",
+  },
+  "React (Vite + TypeScript)": {
+    cliStack: "React + TypeScript (Vite)",
+    hint: "\n[Framework Blueprint: React + Vite + TypeScript]\nMANDATORY: Build a real Vite + React + TypeScript project in app/ (do NOT fall back to plain HTML/CSS/JS).\nRequired structure: app/package.json (react, react-dom, vite, @vitejs/plugin-react, typescript, @types/react, @types/react-dom; scripts: dev, build, preview), app/tsconfig.json, app/vite.config.ts, app/index.html, app/src/main.tsx, app/src/App.tsx, and components under app/src/components/. Run `npm install` and `npm run build` inside app/ so app/dist/index.html is generated.",
+  },
+  "React (Vite + JavaScript)": {
+    cliStack: "React (Vite)",
+    hint: "\n[Framework Blueprint: React + Vite + JavaScript]\nMANDATORY: Build a real Vite + React project in app/.\nRequired structure: app/package.json (react, react-dom, vite, @vitejs/plugin-react; scripts: dev, build, preview), app/vite.config.js, app/index.html, app/src/main.jsx, app/src/App.jsx, and components under app/src/components/. Run `npm install` and `npm run build` inside app/ so app/dist/index.html is generated.",
+  },
+  "TypeScript (Vite)": {
+    cliStack: "TypeScript (Vite)",
+    hint: "\n[Framework Blueprint: TypeScript + Vite]\nMANDATORY: Build a TypeScript + Vite project in app/.\nRequired structure: app/package.json (vite, typescript; scripts: dev, build, preview), app/tsconfig.json, app/index.html, app/src/main.ts, app/src/style.css, and typed modules under app/src/. Run `npm install` and `npm run build` inside app/ so app/dist/index.html is generated.",
+  },
+  "Vue 3 (Vite)": {
+    cliStack: "Vue 3 (Vite)",
+    hint: "\n[Framework Blueprint: Vue 3 + Vite]\nMANDATORY: Build a Vue 3 Composition API project in app/.\nRequired structure: app/package.json (vue, vite, @vitejs/plugin-vue; scripts: dev, build, preview), app/vite.config.js, app/index.html, app/src/main.js, app/src/App.vue, and components under app/src/components/. Run `npm install` and `npm run build` inside app/.",
+  },
+  SvelteKit: {
+    cliStack: "SvelteKit",
+    hint: "\n[Framework Blueprint: SvelteKit]\nMANDATORY: Build a SvelteKit project in app/ with app/package.json, app/svelte.config.js, app/vite.config.js, app/src/app.html, app/src/routes/+page.svelte, and components under app/src/lib/. Run `npm install` and `npm run build` inside app/.",
+  },
+  Astro: {
+    cliStack: "Astro",
+    hint: "\n[Framework Blueprint: Astro]\nMANDATORY: Build an Astro project in app/ with app/package.json, app/astro.config.mjs, app/src/pages/index.astro, app/src/layouts/, and app/src/components/. Run `npm install` and `npm run build` inside app/ so app/dist/index.html is generated.",
+  },
+  Angular: {
+    cliStack: "Angular",
+    hint: "\n[Framework Blueprint: Angular + TypeScript]\nMANDATORY: Build an Angular project in app/ with app/package.json, app/angular.json, app/tsconfig.json, app/src/index.html, app/src/main.ts, and app/src/app/app.component.ts.",
+  },
+  "Node.js (Express / TypeScript)": {
+    cliStack: "Node.js (Express + TypeScript)",
+    hint: "\n[Framework Blueprint: Node.js + Express + TypeScript]\nMANDATORY: Build a Node.js + Express + TypeScript service in app/.\nRequired structure: app/package.json (express, typescript, tsx, @types/express, @types/node; scripts: build, start), app/tsconfig.json, app/src/index.ts, routes/controllers under app/src/. Include a --screenshot or health endpoint if applicable.",
+  },
+  "Python (FastAPI)": {
+    cliStack: "Python (FastAPI)",
+    hint: "\n[Framework Blueprint: Python + FastAPI]\nMANDATORY: Build a Python FastAPI application in app/.\nRequired structure: app/requirements.txt (fastapi, uvicorn, pydantic), app/main.py (FastAPI app instance `app`), modular routers/models under app/.",
+  },
+  "Python (Flask)": {
+    cliStack: "Python (Flask)",
+    hint: "\n[Framework Blueprint: Python + Flask]\nMANDATORY: Build a Python Flask application in app/.\nRequired structure: app/requirements.txt (flask), app/app.py, app/templates/, app/static/.",
+  },
+  "Rust (Axum)": {
+    cliStack: "Rust (Axum)",
+    hint: "\n[Framework Blueprint: Rust + Axum]\nMANDATORY: Build a Rust Axum web server in app/.\nRequired structure: app/Cargo.toml (axum, tokio, serde, serde_json, tower-http), app/src/main.rs, modular handlers/routes under app/src/. Verify with `cargo check` / `cargo build` inside app/.",
+  },
+  Go: {
+    cliStack: "Go",
+    hint: "\n[Framework Blueprint: Go]\nMANDATORY: Build a Go application in app/.\nRequired structure: app/go.mod, app/main.go, and clean packages under app/. Verify with `go build ./...` inside app/.",
+  },
+  Flutter: {
+    cliStack: "Flutter",
+    hint: "\n[Framework Blueprint: Flutter (Dart)]\nMANDATORY: Build a Flutter project in app/ (do NOT fall back to HTML/CSS/JS).\nRequired structure: app/pubspec.yaml, app/lib/main.dart, modular widgets/screens under app/lib/screens/ and app/lib/widgets/, and app/test/widget_test.dart.",
+  },
+  "React Native (Expo)": {
+    cliStack: "React Native (Expo)",
+    hint: "\n[Framework Blueprint: React Native (Expo + TypeScript)]\nMANDATORY: Build an Expo React Native project in app/.\nRequired structure: app/package.json (expo, react, react-native, typescript), app/app.json, app/tsconfig.json, app/App.tsx (or app/app/ with Expo Router), and components under app/components/.",
+  },
+  "Rust (egui)": {
+    cliStack: "Rust (egui)",
+    hint: "\n[Framework Blueprint: Rust + egui / eframe]\nMANDATORY: Build a native Rust egui/eframe desktop app in app/ with app/Cargo.toml (eframe, egui) and app/src/main.rs, supporting --screenshot and --self-test.",
+  },
+  Tauri: {
+    cliStack: "Tauri",
+    hint: "\n[Framework Blueprint: Tauri (Rust + Web Frontend)]\nMANDATORY: Build a Tauri desktop app in app/ with app/package.json, app/src/, and app/src-tauri/{Cargo.toml, tauri.conf.json, src/main.rs}.",
+  },
+  Electron: {
+    cliStack: "Electron",
+    hint: "\n[Framework Blueprint: Electron Desktop App]\nMANDATORY: Build an Electron app in app/ with app/package.json (electron), app/main.js, app/preload.js, and app/index.html.",
+  },
+  Phaser: {
+    cliStack: "Phaser",
+    hint: "\n[Framework Blueprint: Phaser 3 (2D Web Game)]\nBuild a Phaser 3 game in app/ with app/index.html and modular scenes under app/src/ (or app/main.js).",
+  },
+  "Three.js": {
+    cliStack: "Three.js",
+    hint: "\n[Framework Blueprint: Three.js (3D WebGL)]\nBuild a Three.js 3D web experience in app/ with app/index.html (or Vite + Three.js in app/package.json) and clean scene/camera/renderer modules.",
+  },
+  Godot: {
+    cliStack: "godot",
+    hint: "\n[Framework Blueprint: Godot Engine]\nBuild a Godot project in app/ with app/project.godot, scenes (.tscn), and GDScript (.gd) files.",
+  },
+  "Rust (Bevy)": {
+    cliStack: "Rust (Bevy)",
+    hint: "\n[Framework Blueprint: Rust + Bevy Engine]\nMANDATORY: Build a Rust Bevy project in app/ with app/Cargo.toml (bevy) and app/src/main.rs.",
+  },
+};
+
+function resolveFrameworkBuild(buildWith, requestText) {
+  const raw = buildWith && buildWith !== "auto" ? String(buildWith).trim() : "";
+  if (raw && FRAMEWORK_SPECS[raw]) {
+    return { effectiveBuildWith: FRAMEWORK_SPECS[raw].cliStack, frameworkHint: FRAMEWORK_SPECS[raw].hint };
+  }
+  if (raw) {
+    return {
+      effectiveBuildWith: raw,
+      frameworkHint: `\n[Framework Blueprint: ${raw}]\nMANDATORY: Build this project using ${raw} inside app/ following standard production project structure and conventions for ${raw}.`,
+    };
+  }
+  const reqLow = String(requestText || "").toLowerCase();
+  if (/\b(website|landing\s*page|web\s*app|webpage|html|css|portfolio|store|shop|blog|dashboard|site)\b/i.test(reqLow) && !/\b(unity|unreal|godot|stride|o3de)\b/i.test(reqLow)) {
+    return { effectiveBuildWith: "Plain HTML and CSS", frameworkHint: FRAMEWORK_SPECS["Plain HTML and CSS"].hint };
+  }
+  if (/\b(game|snake|tetris|chess|platformer|shooter)\b/i.test(reqLow) && !/\b(unity|unreal)\b/i.test(reqLow)) {
+    const fw = /\bgodot\b/i.test(reqLow) ? "Godot" : "Phaser";
+    return { effectiveBuildWith: FRAMEWORK_SPECS[fw].cliStack, frameworkHint: FRAMEWORK_SPECS[fw].hint };
+  }
+  return { effectiveBuildWith: "", frameworkHint: "" };
+}
+
+    const { effectiveBuildWith, frameworkHint } = resolveFrameworkBuild(buildWith, finalRequestText);
+    const enrichedRequest = finalRequestText + frameworkHint + (skillCtx ? `\n\n${skillCtx}` : "");
     const args = [
       ...buildGlobalFlags({ mode, allowRun }),
       "rebuild",
@@ -1684,7 +1869,13 @@ async function handleApi(req, res, url) {
       fullCliOutput += txt;
       if (fullCliOutput.length > 65536) fullCliOutput = fullCliOutput.slice(-32768);
       const m = txt.match(/Project:\s*(.+)/);
-      if (m && m[1]) detectedProjectDir = m[1].trim();
+      if (m && m[1]) {
+        detectedProjectDir = m[1].trim();
+        if (!snapshotId && fs.existsSync(detectedProjectDir)) {
+          snapshotId = saveTurnSnapshot(detectedProjectDir, preSnapshot);
+          send("started", { jobId, snapshotId });
+        }
+      }
     };
     child.stdout.on("data", (chunk) => {
       const txt = chunk.toString("utf8");
@@ -1701,6 +1892,9 @@ async function handleApi(req, res, url) {
       activeJobs.delete(jobId);
       let effectiveCode = code;
       if (detectedProjectDir && fs.existsSync(detectedProjectDir)) {
+        if (!snapshotId) {
+          snapshotId = saveTurnSnapshot(detectedProjectDir, preSnapshot);
+        }
         const finalDraft = readDraftBriefAndPlan(detectedProjectDir);
         if (finalDraft) send("draft", finalDraft);
         const hasIndexHtml = [

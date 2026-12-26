@@ -22,6 +22,7 @@ const DEFAULT_SETTINGS = {
 const state = {
   mainView: "make",
   recreateKind: "fresh",
+  buildWith: localStorage.getItem("iegravity_build_with") || "auto",
   attachedFile: null,
   workFolder: "",
   workbenchOpen: false,
@@ -74,7 +75,9 @@ function applySettingsToUi() {
   const isDeep = s.inspectionMode === "deep";
   const pill = $("#titlebar-mode-pill");
   pill.classList.toggle("deep", isDeep);
-  $("#titlebar-mode-icon").textContent = isDeep ? "🔬" : "🛡";
+  $("#titlebar-mode-icon").innerHTML = isDeep
+    ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>'
+    : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>';
   $("#titlebar-mode-label").textContent = isDeep ? "Deep" : "Clean room";
 
   const isAdv = s.uiMode === "advanced";
@@ -285,7 +288,7 @@ function updatePinButtonUi(pPath) {
   const btn = $("#proj-pin-btn");
   if (!btn) return;
   const pinned = isProjectPinned(pPath);
-  btn.innerHTML = `<span class="pr-icon">📌</span><span class="pr-label"> ${pinned ? "Pinned (Unpin)" : "Pin this build"}</span>`;
+  btn.innerHTML = `<span class="pr-icon ui-icon" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="${pinned ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg></span><span class="pr-label">${pinned ? "Pinned (Unpin)" : "Pin this build"}</span>`;
   btn.title = pinned ? "Pinned (Click to unpin)" : "Pin this build";
 }
 
@@ -353,7 +356,10 @@ async function loadProjects() {
       const btn = document.createElement("button");
       btn.className = "project-item";
       btn.title = p.path;
-      btn.textContent = `${pinnedSet.has(p.path) ? "📌" : "📁"} ${p.name}`;
+      const iconSvg = pinnedSet.has(p.path)
+        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>'
+        : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+      btn.innerHTML = `${iconSvg}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span>`;
       btn.addEventListener("click", () => {
         if (p.hasCraftJson || localStorage.getItem(`iegravity_proj_${p.path}`)) {
           openExistingProjectView(p);
@@ -367,7 +373,7 @@ async function loadProjects() {
       const delBtn = document.createElement("button");
       delBtn.className = "project-del-btn";
       delBtn.title = `Delete ${p.name}`;
-      delBtn.textContent = "🗑";
+      delBtn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
       delBtn.addEventListener("click", async (e) => {
         e.stopPropagation();
         await deleteProjectByPath(p.path, p.name);
@@ -487,6 +493,148 @@ $$(".idea-chip").forEach((chip) => {
     $("#make-prompt").value = chip.dataset.idea;
   });
 });
+
+const FRAMEWORK_SVG = {
+  auto: '<svg viewBox="0 0 24 24" fill="#2563eb" aria-hidden="true"><path d="M12 2l2.2 6.6L21 11l-6.8 2.4L12 20l-2.2-6.6L3 11l6.8-2.4L12 2z"/></svg>',
+  "Next.js": '<svg viewBox="0 0 24 24" fill="#000000" aria-hidden="true"><path d="M18.665 21.978C16.758 23.255 14.465 24 12 24 5.377 24 0 18.623 0 12S5.377 0 12 0s12 5.377 12 12c0 3.583-1.574 6.801-4.067 9.001L9.219 7.2H7.2v9.596h1.615V9.251l9.85 12.727Zm-3.332-8.533 1.6 2.061V7.2h-1.6v6.245Z"/></svg>',
+  react: '<svg viewBox="0 0 24 24" fill="#61DAFB" aria-hidden="true"><path d="M14.23 12.004a2.236 2.236 0 0 1-2.235 2.236 2.236 2.236 0 0 1-2.236-2.236 2.236 2.236 0 0 1 2.235-2.236 2.236 2.236 0 0 1 2.236 2.236zm2.648-10.69c-1.346 0-3.107.96-4.888 2.622-1.78-1.653-3.542-2.602-4.887-2.602-.41 0-.783.093-1.106.278-1.375.793-1.683 3.264-.973 6.365C1.98 8.917 0 10.42 0 12.004c0 1.59 1.99 3.097 5.043 4.03-.704 3.113-.39 5.588.988 6.38.32.187.69.275 1.102.275 1.345 0 3.107-.96 4.888-2.624 1.78 1.654 3.542 2.603 4.887 2.603.41 0 .783-.09 1.106-.275 1.374-.792 1.683-3.263.973-6.365C22.02 15.096 24 13.59 24 12.004c0-1.59-1.99-3.097-5.043-4.032.704-3.11.39-5.587-.988-6.38-.318-.184-.688-.277-1.092-.278zm-.005 1.09v.006c.225 0 .406.044.558.127.666.382.955 1.835.73 3.704-.054.46-.142.945-.25 1.44-.96-.236-2.006-.417-3.107-.534-.66-.905-1.345-1.727-2.035-2.447 1.592-1.48 3.087-2.292 4.105-2.295zm-9.77.02c1.012 0 2.514.808 4.11 2.28-.686.72-1.37 1.537-2.02 2.442-1.107.117-2.154.298-3.113.538-.112-.49-.195-.964-.254-1.42-.23-1.868.054-3.32.714-3.707.19-.09.4-.127.563-.132zm4.882 3.05c.455.468.91.992 1.36 1.564-.44-.02-.89-.034-1.345-.034-.46 0-.915.01-1.36.034.44-.572.895-1.096 1.345-1.565zM12 8.1c.74 0 1.477.034 2.202.093.406.582.802 1.203 1.183 1.86.372.64.71 1.29 1.018 1.946-.308.655-.646 1.31-1.013 1.95-.38.66-.773 1.288-1.18 1.87-.728.063-1.466.098-2.21.098-.74 0-1.477-.035-2.202-.093-.406-.582-.802-1.204-1.183-1.86-.372-.64-.71-1.29-1.018-1.946.303-.657.646-1.313 1.013-1.954.38-.66.773-1.286 1.18-1.868.728-.064 1.466-.098 2.21-.098zm-3.635.254c-.24.377-.48.763-.704 1.16-.225.39-.435.782-.635 1.174-.265-.656-.49-1.31-.676-1.947.64-.15 1.315-.283 2.015-.386zm7.26 0c.695.103 1.365.23 2.006.387-.18.632-.405 1.282-.66 1.933-.2-.39-.41-.783-.64-1.174-.225-.392-.465-.774-.705-1.146zm3.063.675c.484.15.944.317 1.375.498 1.732.74 2.852 1.708 2.852 2.476-.005.768-1.125 1.74-2.857 2.475-.42.18-.88.342-1.355.493-.28-.958-.646-1.956-1.1-2.98.45-1.017.81-2.01 1.085-2.964zm-13.395.004c.278.96.645 1.957 1.1 2.98-.45 1.017-.812 2.01-1.086 2.964-.484-.15-.944-.318-1.37-.5-1.732-.737-2.852-1.706-2.852-2.474 0-.768 1.12-1.742 2.852-2.476.42-.18.88-.342 1.356-.494zm11.678 4.28c.265.657.49 1.312.676 1.948-.64.157-1.316.29-2.016.39.24-.375.48-.762.705-1.158.225-.39.435-.788.636-1.18zm-9.945.02c.2.392.41.783.64 1.175.23.39.465.772.705 1.143-.695-.102-1.365-.23-2.006-.386.18-.63.406-1.282.66-1.933zM17.92 16.32c.112.493.2.968.254 1.423.23 1.868-.054 3.32-.714 3.708-.147.09-.338.128-.563.128-1.012 0-2.514-.807-4.11-2.28.686-.72 1.37-1.536 2.02-2.44 1.107-.118 2.154-.3 3.113-.54zm-11.83.01c.96.234 2.006.415 3.107.532.66.905 1.345 1.727 2.035 2.446-1.595 1.483-3.092 2.295-4.11 2.295-.22-.005-.406-.05-.553-.132-.666-.38-.955-1.834-.73-3.703.054-.46.142-.944.25-1.438zm4.56.64c.44.02.89.034 1.345.034.46 0 .915-.01 1.36-.034-.44.572-.895 1.095-1.345 1.565-.455-.47-.91-.993-1.36-1.565z"/></svg>',
+  typescript: '<svg viewBox="0 0 24 24" fill="#3178C6" aria-hidden="true"><path d="M1.125 0C.502 0 0 .502 0 1.125v21.75C0 23.498.502 24 1.125 24h21.75c.623 0 1.125-.502 1.125-1.125V1.125C24 .502 23.498 0 22.875 0zm17.363 9.75c.612 0 1.154.037 1.627.111a6.38 6.38 0 0 1 1.306.34v2.458a3.95 3.95 0 0 0-.643-.361 5.093 5.093 0 0 0-.717-.26 5.453 5.453 0 0 0-1.426-.2c-.3 0-.573.028-.819.086a2.1 2.1 0 0 0-.623.242c-.17.104-.3.229-.393.374a.888.888 0 0 0-.14.49c0 .196.053.373.156.529.104.156.252.304.443.444s.423.276.696.41c.273.135.582.274.926.416.47.197.892.407 1.266.628.374.222.695.473.963.753.268.279.472.598.614.957.142.359.214.776.214 1.253 0 .657-.125 1.21-.373 1.656a3.033 3.033 0 0 1-1.012 1.085 4.38 4.38 0 0 1-1.487.596c-.566.12-1.163.18-1.79.18a9.916 9.916 0 0 1-1.84-.164 5.544 5.544 0 0 1-1.512-.493v-2.63a5.033 5.033 0 0 0 3.237 1.2c.333 0 .624-.03.872-.09.249-.06.456-.144.623-.25.166-.108.29-.234.373-.38a1.023 1.023 0 0 0-.074-1.089 2.12 2.12 0 0 0-.537-.5 5.597 5.597 0 0 0-.807-.444 27.72 27.72 0 0 0-1.007-.436c-.918-.383-1.602-.852-2.053-1.405-.45-.553-.676-1.222-.676-2.005 0-.614.123-1.141.369-1.582.246-.441.58-.804 1.004-1.089a4.494 4.494 0 0 1 1.47-.629 7.536 7.536 0 0 1 1.77-.201zm-15.113.188h9.563v2.166H9.506v9.646H6.789v-9.646H3.375z"/></svg>',
+  html5: '<svg viewBox="0 0 24 24" fill="#E34F26" aria-hidden="true"><path d="M1.5 0h21l-1.91 21.563L11.977 24l-8.564-2.438L1.5 0zm7.031 9.75l-.232-2.718 10.059.003.23-2.622L5.412 4.41l.698 8.01h9.126l-.326 3.426-2.91.804-2.955-.81-.188-2.11H6.248l.33 4.171L12 19.351l5.379-1.443.744-8.157H8.531z"/></svg>',
+  vue: '<svg viewBox="0 0 24 24" fill="#4FC08D" aria-hidden="true"><path d="M24,1.61H14.06L12,5.16,9.94,1.61H0L12,22.39ZM12,14.08,5.16,2.23H9.59L12,6.41l2.41-4.18h4.43Z"/></svg>',
+  svelte: '<svg viewBox="0 0 24 24" fill="#FF3E00" aria-hidden="true"><path d="M10.354 21.125a4.44 4.44 0 0 1-4.765-1.767 4.109 4.109 0 0 1-.703-3.107 3.898 3.898 0 0 1 .134-.522l.105-.321.287.21a7.21 7.21 0 0 0 2.186 1.092l.208.063-.02.208a1.253 1.253 0 0 0 .226.83 1.337 1.337 0 0 0 1.435.533 1.231 1.231 0 0 0 .343-.15l5.59-3.562a1.164 1.164 0 0 0 .524-.778 1.242 1.242 0 0 0-.211-.937 1.338 1.338 0 0 0-1.435-.533 1.23 1.23 0 0 0-.343.15l-2.133 1.36a4.078 4.078 0 0 1-1.135.499 4.44 4.44 0 0 1-4.765-1.766 4.108 4.108 0 0 1-.702-3.108 3.855 3.855 0 0 1 1.742-2.582l5.589-3.563a4.072 4.072 0 0 1 1.135-.499 4.44 4.44 0 0 1 4.765 1.767 4.109 4.109 0 0 1 .703 3.107 3.943 3.943 0 0 1-.134.522l-.105.321-.286-.21a7.204 7.204 0 0 0-2.187-1.093l-.208-.063.02-.207a1.255 1.255 0 0 0-.226-.831 1.337 1.337 0 0 0-1.435-.532 1.231 1.231 0 0 0-.343.15L8.62 9.368a1.162 1.162 0 0 0-.524.778 1.24 1.24 0 0 0 .211.937 1.338 1.338 0 0 0 1.435.533 1.235 1.235 0 0 0 .344-.151l2.132-1.36a4.067 4.067 0 0 1 1.135-.498 4.44 4.44 0 0 1 4.765 1.766 4.108 4.108 0 0 1 .702 3.108 3.857 3.857 0 0 1-1.742 2.583l-5.589 3.562a4.072 4.072 0 0 1-1.135.499m10.358-17.95C18.484-.015 14.082-.96 10.9 1.068L5.31 4.63a6.412 6.412 0 0 0-2.896 4.295 6.753 6.753 0 0 0 .666 4.336 6.43 6.43 0 0 0-.96 2.396 6.833 6.833 0 0 0 1.168 5.167c2.229 3.19 6.63 4.135 9.812 2.108l5.59-3.562a6.41 6.41 0 0 0 2.896-4.295 6.756 6.756 0 0 0-.665-4.336 6.429 6.429 0 0 0 .958-2.396 6.831 6.831 0 0 0-1.167-5.168Z"/></svg>',
+  astro: '<svg viewBox="0 0 24 24" fill="#BC52EE" aria-hidden="true"><path d="M8.358 20.162c-1.186-1.07-1.532-3.316-1.038-4.944.856 1.026 2.043 1.352 3.272 1.535 1.897.283 3.76.177 5.522-.678.202-.098.388-.229.608-.36.166.473.209.95.151 1.437-.14 1.185-.738 2.1-1.688 2.794-.38.277-.782.525-1.175.787-1.205.804-1.531 1.747-1.078 3.119l.044.148a3.158 3.158 0 0 1-1.407-1.188 3.31 3.31 0 0 1-.544-1.815c-.004-.32-.004-.642-.048-.958-.106-.769-.472-1.113-1.161-1.133-.707-.02-1.267.411-1.415 1.09-.012.053-.028.104-.045.165h.002zm-5.961-4.445s3.24-1.575 6.49-1.575l2.451-7.565c.092-.366.36-.614.662-.614.302 0 .57.248.662.614l2.45 7.565c3.85 0 6.491 1.575 6.491 1.575L16.088.727C15.93.285 15.663 0 15.303 0H8.697c-.36 0-.615.285-.784.727l-5.516 14.99z"/></svg>',
+  angular: '<svg viewBox="0 0 24 24" fill="#DD0031" aria-hidden="true"><path d="M16.712 17.711H7.288l-1.204 2.916L12 24l5.916-3.373-1.204-2.916ZM14.692 0l7.832 16.855.814-12.856L14.692 0ZM9.308 0 .662 3.999l.814 12.856L9.308 0Zm-.405 13.93h6.198L12 6.396 8.903 13.93Z"/></svg>',
+  nodejs: '<svg viewBox="0 0 24 24" fill="#5FA04E" aria-hidden="true"><path d="M11.998,24c-0.321,0-0.641-0.084-0.922-0.247l-2.936-1.737c-0.438-0.245-0.224-0.332-0.08-0.383 c0.585-0.203,0.703-0.25,1.328-0.604c0.065-0.037,0.151-0.023,0.218,0.017l2.256,1.339c0.082,0.045,0.197,0.045,0.272,0l8.795-5.076 c0.082-0.047,0.134-0.141,0.134-0.238V6.921c0-0.099-0.053-0.192-0.137-0.242l-8.791-5.072c-0.081-0.047-0.189-0.047-0.271,0 L3.075,6.68C2.99,6.729,2.936,6.825,2.936,6.921v10.15c0,0.097,0.054,0.189,0.139,0.235l2.409,1.392 c1.307,0.654,2.108-0.116,2.108-0.89V7.787c0-0.142,0.114-0.253,0.256-0.253h1.115c0.139,0,0.255,0.112,0.255,0.253v10.021 c0,1.745-0.95,2.745-2.604,2.745c-0.508,0-0.909,0-2.026-0.551L2.28,18.675c-0.57-0.329-0.922-0.945-0.922-1.604V6.921 c0-0.659,0.353-1.275,0.922-1.603l8.795-5.082c0.557-0.315,1.296-0.315,1.848,0l8.794,5.082c0.57,0.329,0.924,0.944,0.924,1.603 v10.15c0,0.659-0.354,1.273-0.924,1.604l-8.794,5.078C12.643,23.916,12.324,24,11.998,24z"/></svg>',
+  python: '<svg viewBox="0 0 24 24" fill="#3776AB" aria-hidden="true"><path d="M11.858 0c-.978.005-1.913.088-2.736.234C6.7.662 6.26 1.558 6.26 3.21v2.182h5.725v.727H4.111c-1.664 0-3.121 1-3.577 2.903-.526 2.181-.549 3.542 0 5.82.407 1.694 1.379 2.902 3.043 2.902h1.969v-2.616c0-1.89 1.635-3.557 3.576-3.557h5.72c1.591 0 2.862-1.31 2.862-2.91v-5.45c0-1.553-1.309-2.718-2.863-2.977A18 18 0 0 0 11.858 0M8.762 1.755c.591 0 1.074.491 1.074 1.095 0 .601-.483 1.087-1.074 1.087A1.08 1.08 0 0 1 7.688 2.85c0-.604.48-1.095 1.074-1.095m9.656 4.364v2.543c0 1.971-1.671 3.63-3.577 3.63H9.122c-1.566 0-2.862 1.34-2.862 2.91v5.452c0 1.551 1.349 2.464 2.862 2.91 1.813.532 3.55.628 5.72 0 1.44-.418 2.862-1.258 2.862-2.91V18.47h-5.719v-.727h8.582c1.664 0 2.284-1.16 2.862-2.903.598-1.793.573-3.518 0-5.819-.41-1.656-1.196-2.903-2.862-2.903zm-3.216 13.807a1.08 1.08 0 0 1 1.074 1.088c0 .604-.48 1.094-1.074 1.094-.592 0-1.075-.49-1.075-1.094 0-.601.483-1.088 1.075-1.088"/></svg>',
+  flask: '<svg viewBox="0 0 24 24" fill="#000000" aria-hidden="true"><path d="M10.773 2.878c-.013 1.434.322 4.624.445 5.734l-8.558 3.83c-.56-.959-.98-2.304-1.237-3.38l-.06.027c-.205.09-.406.053-.494-.088l-.011-.018-.82-1.506c-.058-.105-.05-.252.024-.392a.78.78 0 0 1 .358-.331l9.824-4.207c.146-.064.299-.063.4.004.106.062.127.128.13.327Zm.68 7c.523 1.97.675 2.412.832 2.818l-7.263 3.7a19.35 19.35 0 0 1-1.81-2.83l8.24-3.689Zm12.432 8.786h.003c.283.402-.047.657-.153.698l-.947.37c.037.125.035.319-.217.414l-.736.287c-.229.09-.398-.059-.42-.2l-.025-.125c-4.427 1.784-7.94 1.685-10.696.647-1.981-.745-3.576-1.983-4.846-3.379l6.948-3.54c.721 1.431 1.586 2.454 2.509 3.178 2.086 1.638 4.415 1.712 5.793 1.563l-.047-.233c-.015-.077.007-.135.086-.165l.734-.288a.302.302 0 0 1 .342.086l.748-.288a.306.306 0 0 1 .341.086l.583.89Z"/></svg>',
+  rust: '<svg viewBox="0 0 24 24" fill="#000000" aria-hidden="true"><path d="M23.8346 11.7033l-1.0073-.6236a13.7268 13.7268 0 00-.0283-.2936l.8656-.8069a.3483.3483 0 00-.1154-.578l-1.1066-.414a8.4958 8.4958 0 00-.087-.2856l.6904-.9587a.3462.3462 0 00-.2257-.5446l-1.1663-.1894a9.3574 9.3574 0 00-.1407-.2622l.49-1.0761a.3437.3437 0 00-.0274-.3361.3486.3486 0 00-.3006-.154l-1.1845.0416a6.7444 6.7444 0 00-.1873-.2268l.2723-1.153a.3472.3472 0 00-.417-.4172l-1.1532.2724a14.0183 14.0183 0 00-.2278-.1873l.0415-1.1845a.3442.3442 0 00-.49-.328l-1.076.491c-.0872-.0476-.1742-.0952-.2623-.1407l-.1903-1.1673A.3483.3483 0 0016.256.955l-.9597.6905a8.4867 8.4867 0 00-.2855-.086l-.414-1.1066a.3483.3483 0 00-.5781-.1154l-.8069.8666a9.2936 9.2936 0 00-.2936-.0284L12.2946.1683a.3462.3462 0 00-.5892 0l-.6236 1.0073a13.7383 13.7383 0 00-.2936.0284L9.9803.3374a.3462.3462 0 00-.578.1154l-.4141 1.1065c-.0962.0274-.1903.0567-.2855.086L7.744.955a.3483.3483 0 00-.5447.2258L7.009 2.348a9.3574 9.3574 0 00-.2622.1407l-1.0762-.491a.3462.3462 0 00-.49.328l.0416 1.1845a7.9826 7.9826 0 00-.2278.1873L3.8413 3.425a.3472.3472 0 00-.4171.4171l.2713 1.1531c-.0628.075-.1255.1509-.1863.2268l-1.1845-.0415a.3462.3462 0 00-.328.49l.491 1.0761a9.167 9.167 0 00-.1407.2622l-1.1662.1894a.3483.3483 0 00-.2258.5446l.6904.9587a13.303 13.303 0 00-.087.2855l-1.1065.414a.3483.3483 0 00-.1155.5781l.8656.807a9.2936 9.2936 0 00-.0283.2935l-1.0073.6236a.3442.3442 0 000 .5892l1.0073.6236c.008.0982.0182.1964.0283.2936l-.8656.8079a.3462.3462 0 00.1155.578l1.1065.4141c.0273.0962.0567.1914.087.2855l-.6904.9587a.3452.3452 0 00.2268.5447l1.1662.1893c.0456.088.0922.1751.1408.2622l-.491 1.0762a.3462.3462 0 00.328.49l1.1834-.0415c.0618.0769.1235.1528.1873.2277l-.2713 1.1541a.3462.3462 0 00.4171.4161l1.153-.2713c.075.0638.151.1255.2279.1863l-.0415 1.1845a.3442.3442 0 00.49.327l1.0761-.49c.087.0486.1741.0951.2622.1407l.1903 1.1662a.3483.3483 0 00.5447.2268l.9587-.6904a9.299 9.299 0 00.2855.087l.414 1.1066a.3452.3452 0 00.5781.1154l.8079-.8656c.0972.0111.1954.0203.2936.0294l.6236 1.0073a.3472.3472 0 00.5892 0l.6236-1.0073c.0982-.0091.1964-.0183.2936-.0294l.8069.8656a.3483.3483 0 00.578-.1154l.4141-1.1066a8.4626 8.4626 0 00.2855-.087l.9587.6904a.3452.3452 0 00.5447-.2268l.1903-1.1662c.088-.0456.1751-.0931.2622-.1407l1.0762.49a.3472.3472 0 00.49-.327l-.0415-1.1845a6.7267 6.7267 0 00.2267-.1863l1.1531.2713a.3472.3472 0 00.4171-.416l-.2713-1.1542c.0628-.0749.1255-.1508.1863-.2278l1.1845.0415a.3442.3442 0 00.328-.49l-.49-1.076c.0475-.0872.0951-.1742.1407-.2623l1.1662-.1893a.3483.3483 0 00.2258-.5447l-.6904-.9587.087-.2855 1.1066-.414a.3462.3462 0 00.1154-.5781l-.8656-.8079c.0101-.0972.0202-.1954.0283-.2936l1.0073-.6236a.3442.3442 0 000-.5892zm-6.7413 8.3551a.7138.7138 0 01.2986-1.396.714.714 0 11-.2997 1.396zm-.3422-2.3142a.649.649 0 00-.7715.5l-.3573 1.6685c-1.1035.501-2.3285.7795-3.6193.7795a8.7368 8.7368 0 01-3.6951-.814l-.3574-1.6684a.648.648 0 00-.7714-.499l-1.473.3158a8.7216 8.7216 0 01-.7613-.898h7.1676c.081 0 .1356-.0141.1356-.088v-2.536c0-.074-.0536-.0881-.1356-.0881h-2.0966v-1.6077h2.2677c.2065 0 1.1065.0587 1.394 1.2088.0901.3533.2875 1.5044.4232 1.8729.1346.413.6833 1.2381 1.2685 1.2381h3.5716a.7492.7492 0 00.1296-.0131 8.7874 8.7874 0 01-.8119.9526zM6.8369 20.024a.714.714 0 11-.2997-1.396.714.714 0 01.2997 1.396zM4.1177 8.9972a.7137.7137 0 11-1.304.5791.7137.7137 0 011.304-.579zm-.8352 1.9813l1.5347-.6824a.65.65 0 00.33-.8585l-.3158-.7147h1.2432v5.6025H3.5669a8.7753 8.7753 0 01-.2834-3.348zm6.7343-.5437V8.7836h2.9601c.153 0 1.0792.1772 1.0792.8697 0 .575-.7107.7815-1.2948.7815zm10.7574 1.4862c0 .2187-.008.4363-.0243.651h-.9c-.09 0-.1265.0586-.1265.1477v.413c0 .973-.5487 1.1846-1.0296 1.2382-.4576.0517-.9648-.1913-1.0275-.4717-.2704-1.5186-.7198-1.8436-1.4305-2.4034.8817-.5599 1.799-1.386 1.799-2.4915 0-1.1936-.819-1.9458-1.3769-2.3153-.7825-.5163-1.6491-.6195-1.883-.6195H5.4682a8.7651 8.7651 0 014.907-2.7699l1.0974 1.151a.648.648 0 00.9182.0213l1.227-1.1743a8.7753 8.7753 0 016.0044 4.2762l-.8403 1.8982a.652.652 0 00.33.8585l1.6178.7188c.0283.2875.0425.577.0425.8717zm-9.3006-9.5993a.7128.7128 0 11.984 1.0316.7137.7137 0 01-.984-1.0316zm8.3389 6.71a.7107.7107 0 01.9395-.3625.7137.7137 0 11-.9405.3635z"/></svg>',
+  go: '<svg viewBox="0 0 24 24" fill="#00ADD8" aria-hidden="true"><path d="M1.811 10.231c-.047 0-.058-.023-.035-.059l.246-.315c.023-.035.081-.058.128-.058h4.172c.046 0 .058.035.035.07l-.199.303c-.023.036-.082.07-.117.07zM.047 11.306c-.047 0-.059-.023-.035-.058l.245-.316c.023-.035.082-.058.129-.058h5.328c.047 0 .07.035.058.07l-.093.28c-.012.047-.058.07-.105.07zm2.828 1.075c-.047 0-.059-.035-.035-.07l.163-.292c.023-.035.07-.07.117-.07h2.337c.047 0 .07.035.07.082l-.023.28c0 .047-.047.082-.082.082zm12.129-2.36c-.736.187-1.239.327-1.963.514-.176.046-.187.058-.34-.117-.174-.199-.303-.327-.548-.444-.737-.362-1.45-.257-2.115.175-.795.514-1.204 1.274-1.192 2.22.011.935.654 1.706 1.577 1.835.795.105 1.46-.175 1.987-.77.105-.13.198-.27.315-.434H10.47c-.245 0-.304-.152-.222-.35.152-.362.432-.97.596-1.274a.315.315 0 01.292-.187h4.253c-.023.316-.023.631-.07.947a4.983 4.983 0 01-.958 2.29c-.841 1.11-1.94 1.8-3.33 1.986-1.145.152-2.209-.07-3.143-.77-.865-.655-1.356-1.52-1.484-2.595-.152-1.274.222-2.419.993-3.424.83-1.086 1.928-1.776 3.272-2.02 1.098-.2 2.15-.07 3.096.571.62.41 1.063.97 1.356 1.648.07.105.023.164-.117.2m3.868 6.461c-1.064-.024-2.034-.328-2.852-1.029a3.665 3.665 0 01-1.262-2.255c-.21-1.32.152-2.489.947-3.529.853-1.122 1.881-1.706 3.272-1.95 1.192-.21 2.314-.095 3.33.595.923.63 1.496 1.484 1.648 2.605.198 1.578-.257 2.863-1.344 3.962-.771.783-1.718 1.273-2.805 1.495-.315.06-.63.07-.934.106zm2.78-4.72c-.011-.153-.011-.27-.034-.387-.21-1.157-1.274-1.81-2.384-1.554-1.087.245-1.788.935-2.045 2.033-.21.912.234 1.835 1.075 2.21.643.28 1.285.244 1.905-.07.923-.48 1.425-1.228 1.484-2.233z"/></svg>',
+  flutter: '<svg viewBox="0 0 24 24" fill="#02569B" aria-hidden="true"><path d="M14.314 0L2.3 12 6 15.7 21.684.013h-7.357zm.014 11.072L7.857 17.53l6.47 6.47H21.7l-6.46-6.468 6.46-6.46h-7.37z"/></svg>',
+  expo: '<svg viewBox="0 0 24 24" fill="#000020" aria-hidden="true"><path d="M0 20.084c.043.53.23 1.063.718 1.778.58.849 1.576 1.315 2.303.567.49-.505 5.794-9.776 8.35-13.29a.761.761 0 011.248 0c2.556 3.514 7.86 12.785 8.35 13.29.727.748 1.723.282 2.303-.567.57-.835.728-1.42.728-2.046 0-.426-8.26-15.798-9.092-17.078-.8-1.23-1.044-1.498-2.397-1.542h-1.032c-1.353.044-1.597.311-2.398 1.542C8.267 3.991.33 18.758 0 19.77Z"/></svg>',
+  tauri: '<svg viewBox="0 0 24 24" fill="#24C8D8" aria-hidden="true"><path d="M13.912 0a8.72 8.72 0 0 0-8.308 6.139c1.05-.515 2.18-.845 3.342-.976 2.415-3.363 7.4-3.412 9.88-.097 2.48 3.315 1.025 8.084-2.883 9.45a6.131 6.131 0 0 1-.3 2.762 8.72 8.72 0 0 0 3.01-1.225A8.72 8.72 0 0 0 13.913 0zm.082 6.451a2.284 2.284 0 1 0-.15 4.566 2.284 2.284 0 0 0 .15-4.566zm-5.629.27a8.72 8.72 0 0 0-3.031 1.235 8.72 8.72 0 1 0 13.06 9.9131 10.173 10.174 0 0 1-3.343.965 6.125 6.125 0 1 1-7.028-9.343 6.114 6.115 0 0 1 .342-2.772zm1.713 6.27a2.284 2.284 0 0 0-2.284 2.283 2.284 2.284 0 0 0 2.284 2.284 2.284 2.284 0 0 0 2.284-2.284 2.284 2.284 0 0 0-2.284-2.284z"/></svg>',
+  electron: '<svg viewBox="0 0 24 24" fill="#47848F" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 3a7 7 0 0 1 6.72 5H5.28A7 7 0 0 1 12 5zm0 14a7 7 0 0 1-6.72-5h13.44A7 7 0 0 1 12 19z"/></svg>',
+  phaser: '<svg viewBox="0 0 24 24" fill="#8B5CF6" aria-hidden="true"><path d="M6 7h12a4 4 0 0 1 3.9 4.9l-1.1 4.6a2.5 2.5 0 0 1-4.3 1.1L14.5 15h-5l-2 2.6a2.5 2.5 0 0 1-4.3-1.1L2.1 11.9A4 4 0 0 1 6 7zm2 3v2H6v2h2v2h2v-2h2v-2h-2v-2H8zm9.5 1.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-2 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>',
+  threejs: '<svg viewBox="0 0 24 24" fill="#000000" aria-hidden="true"><path d="M.38 0a.268.268 0 0 0-.256.332l2.894 11.716a.268.268 0 0 0 .01.04l2.89 11.708a.268.268 0 0 0 .447.128L23.802 7.15a.268.268 0 0 0-.112-.45l-5.784-1.667a.268.268 0 0 0-.123-.035L6.38 1.715a.268.268 0 0 0-.144-.04L.456.01A.268.268 0 0 0 .38 0zm.374.654L5.71 2.08 1.99 5.664zM6.61 2.34l4.864 1.4-3.65 3.515zm-.522.12l1.217 4.926-4.877-1.4zm6.28 1.538l4.878 1.404-3.662 3.53zm-.52.13l1.208 4.9-4.853-1.392zm6.3 1.534l4.947 1.424-3.715 3.574zm-.524.12l1.215 4.926-4.876-1.398zm-15.432.696l4.964 1.424-3.726 3.586zM8.047 8.15l4.877 1.4-3.66 3.527zm-.518.137l1.236 5.017-4.963-1.432zm6.274 1.535l4.965 1.425-3.73 3.586zm-.52.127l1.235 5.012-4.958-1.43zm-9.63 2.438l4.873 1.406-3.656 3.523zm5.854 1.687l4.863 1.403-3.648 3.51zm-.54.04l1.214 4.927-4.875-1.4zm-3.896 4.02l5.037 1.442-3.782 3.638z"/></svg>',
+  godot: '<svg viewBox="0 0 24 24" fill="#478CBF" aria-hidden="true"><path d="M9.5598.683c-1.096.244-2.1812.5831-3.1983 1.0951.023.8981.081 1.7582.199 2.6323-.395.253-.81.47-1.178.766-.375.288-.7581.564-1.0971.9011-.6781-.448-1.3962-.869-2.1352-1.2411C1.3532 5.6934.608 6.6186 0 7.6546c.458.7411.936 1.4352 1.4521 2.0942h.014v6.3565c.012 0 .023 0 .035.003l3.8963.376c.204.02.364.184.378.3891l.12 1.7201 3.3994.242.234-1.587c.03-.206.207-.358.415-.358h4.1114c.208 0 .385.152.415.358l.234 1.587 3.3993-.242.12-1.72a.4196.4196 0 01.378-.3891l3.8954-.376c.012 0 .023-.003.035-.003v-.5071h.002V9.7498h.014c.516-.659.994-1.3531 1.4521-2.0942-.608-1.036-1.3541-1.9611-2.1512-2.8192-.739.372-1.4571.793-2.1352 1.2411-.339-.337-.721-.613-1.096-.901-.369-.296-.7841-.5131-1.1781-.7661.117-.8741.175-1.7342.199-2.6323-1.0171-.512-2.1012-.851-3.1983-1.095-.438.736-.838 1.533-1.1871 2.3121-.414-.069-.829-.094-1.2461-.099h-.016c-.417.005-.832.03-1.2461.099-.349-.779-.749-1.576-1.1881-2.3121l.001-.001z"/></svg>',
+};
+
+const FRAMEWORK_OPTIONS = [
+  { group: null, value: "auto", label: "Auto (Choose best for my prompt)", icon: "auto" },
+  { group: "Web Frontend & Full-Stack", value: "Next.js", label: "Next.js (React + TypeScript + App Router)", icon: "Next.js" },
+  { group: "Web Frontend & Full-Stack", value: "React (Vite + TypeScript)", label: "React (Vite + TypeScript)", icon: "react" },
+  { group: "Web Frontend & Full-Stack", value: "React (Vite + JavaScript)", label: "React (Vite + JavaScript)", icon: "react" },
+  { group: "Web Frontend & Full-Stack", value: "TypeScript (Vite)", label: "TypeScript (Vite)", icon: "typescript" },
+  { group: "Web Frontend & Full-Stack", value: "Plain HTML and CSS", label: "HTML5 / CSS / JavaScript", icon: "html5" },
+  { group: "Web Frontend & Full-Stack", value: "Vue 3 (Vite)", label: "Vue 3 (Vite)", icon: "vue" },
+  { group: "Web Frontend & Full-Stack", value: "SvelteKit", label: "Svelte / SvelteKit", icon: "svelte" },
+  { group: "Web Frontend & Full-Stack", value: "Astro", label: "Astro", icon: "astro" },
+  { group: "Web Frontend & Full-Stack", value: "Angular", label: "Angular", icon: "angular" },
+  { group: "Backend & APIs", value: "Node.js (Express / TypeScript)", label: "Node.js (Express + TypeScript)", icon: "nodejs" },
+  { group: "Backend & APIs", value: "Python (FastAPI)", label: "Python (FastAPI)", icon: "python" },
+  { group: "Backend & APIs", value: "Python (Flask)", label: "Python (Flask)", icon: "flask" },
+  { group: "Backend & APIs", value: "Rust (Axum)", label: "Rust (Axum Web API)", icon: "rust" },
+  { group: "Backend & APIs", value: "Go", label: "Go (net/http / Gin)", icon: "go" },
+  { group: "Mobile & Desktop", value: "Flutter", label: "Flutter (Dart)", icon: "flutter" },
+  { group: "Mobile & Desktop", value: "React Native (Expo)", label: "React Native (Expo)", icon: "expo" },
+  { group: "Mobile & Desktop", value: "Rust (egui)", label: "Rust (egui Desktop)", icon: "rust" },
+  { group: "Mobile & Desktop", value: "Tauri", label: "Tauri (Rust + Web)", icon: "tauri" },
+  { group: "Mobile & Desktop", value: "Electron", label: "Electron (Desktop)", icon: "electron" },
+  { group: "Games & 3D", value: "Phaser", label: "Phaser (2D Web Game)", icon: "phaser" },
+  { group: "Games & 3D", value: "Three.js", label: "Three.js (3D Web)", icon: "threejs" },
+  { group: "Games & 3D", value: "Godot", label: "Godot", icon: "godot" },
+  { group: "Games & 3D", value: "Rust (Bevy)", label: "Rust (Bevy Engine)", icon: "rust" },
+];
+
+const FRAMEWORK_DESCRIPTIONS = {
+  auto: "Auto: chooses the best stack for your request.",
+  "Next.js": "Next.js (React + TypeScript + App Router): app/package.json, next.config.*, tsconfig.json, src/app/page.tsx.",
+  "React (Vite + TypeScript)": "React + Vite + TypeScript: app/package.json, vite.config.ts, tsconfig.json, index.html, src/App.tsx.",
+  "React (Vite + JavaScript)": "React + Vite + JavaScript: app/package.json, vite.config.js, index.html, src/App.jsx.",
+  "TypeScript (Vite)": "TypeScript + Vite: app/package.json, tsconfig.json, index.html, src/main.ts.",
+  "Plain HTML and CSS": "Static HTML, CSS & JS: app/index.html, app/style.css, app/main.js (zero build step).",
+  "Vue 3 (Vite)": "Vue 3 + Vite: app/package.json, vite.config.*, index.html, src/App.vue.",
+  SvelteKit: "Svelte / SvelteKit: app/package.json, svelte.config.js, src/routes/+page.svelte.",
+  Astro: "Astro: app/package.json, astro.config.mjs, src/pages/index.astro.",
+  Angular: "Angular + TypeScript: app/package.json, angular.json, src/app/app.component.ts.",
+  "Node.js (Express / TypeScript)": "Node.js + Express + TypeScript: app/package.json, tsconfig.json, src/index.ts.",
+  "Python (FastAPI)": "Python + FastAPI: app/requirements.txt, app/main.py (Uvicorn ASGI server).",
+  "Python (Flask)": "Python + Flask: app/requirements.txt, app/app.py.",
+  "Rust (Axum)": "Rust + Axum: app/Cargo.toml, app/src/main.rs (Tokio async web server).",
+  Go: "Go web/API service: app/go.mod, app/main.go.",
+  Flutter: "Flutter (Dart): app/pubspec.yaml, app/lib/main.dart (cross-platform UI).",
+  "React Native (Expo)": "React Native + Expo: app/package.json, app/app.json, app/App.tsx.",
+  "Rust (egui)": "Rust + egui/eframe: app/Cargo.toml, app/src/main.rs (native desktop GUI).",
+  Tauri: "Tauri (Rust + Web UI): app/package.json, app/src-tauri/Cargo.toml, app/src/.",
+  Electron: "Electron desktop app: app/package.json, app/main.js, app/index.html.",
+  Phaser: "Phaser 2D web game: app/index.html, Phaser 3 scenes & game loop.",
+  "Three.js": "Three.js 3D web app: app/package.json or app/index.html with WebGL scene.",
+  Godot: "Godot Engine project: app/project.godot + GDScript scenes.",
+  "Rust (Bevy)": "Rust + Bevy Engine: app/Cargo.toml, app/src/main.rs.",
+};
+
+function renderFrameworkMenu() {
+  const menu = $("#fw-dropdown-menu");
+  if (!menu) return;
+  let lastGroup = null;
+  let html = "";
+  for (const opt of FRAMEWORK_OPTIONS) {
+    if (opt.group && opt.group !== lastGroup) {
+      lastGroup = opt.group;
+      html += `<div class="fw-menu-group">${escapeHtml(opt.group)}</div>`;
+    }
+    const svg = FRAMEWORK_SVG[opt.icon] || FRAMEWORK_SVG.auto;
+    html += `<button type="button" class="fw-menu-item" role="option" data-fw-opt="${escapeHtml(opt.value)}">${svg}<span>${escapeHtml(opt.label)}</span></button>`;
+  }
+  menu.innerHTML = html;
+  menu.querySelectorAll(".fw-menu-item").forEach((item) => {
+    item.addEventListener("click", () => {
+      setSelectedFramework(item.dataset.fwOpt);
+      closeFrameworkMenu();
+    });
+  });
+}
+
+function closeFrameworkMenu() {
+  const menu = $("#fw-dropdown-menu");
+  const btn = $("#fw-dropdown-btn");
+  if (menu) menu.classList.add("hidden");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function setSelectedFramework(fw) {
+  const val = fw || "auto";
+  state.buildWith = val;
+  localStorage.setItem("iegravity_build_with", val);
+  const opt = FRAMEWORK_OPTIONS.find((o) => o.value === val) || FRAMEWORK_OPTIONS[0];
+  const iconEl = $("#fw-dropdown-icon");
+  const labelEl = $("#fw-dropdown-label");
+  if (iconEl) iconEl.innerHTML = FRAMEWORK_SVG[opt.icon] || FRAMEWORK_SVG.auto;
+  if (labelEl) labelEl.textContent = opt.label;
+  $$("#fw-dropdown-menu .fw-menu-item").forEach((m) => m.classList.toggle("active", m.dataset.fwOpt === val));
+  $$("#fw-quick-chips .fw-chip").forEach((c) => c.classList.toggle("active", c.dataset.fw === val));
+  const desc = $("#make-framework-desc");
+  if (desc) desc.textContent = FRAMEWORK_DESCRIPTIONS[val] || `Build with ${val}.`;
+}
+
+renderFrameworkMenu();
+$("#fw-dropdown-btn")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  const menu = $("#fw-dropdown-menu");
+  if (!menu) return;
+  const open = menu.classList.contains("hidden");
+  menu.classList.toggle("hidden", !open);
+  $("#fw-dropdown-btn")?.setAttribute("aria-expanded", open ? "true" : "false");
+});
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#fw-dropdown")) closeFrameworkMenu();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeFrameworkMenu();
+});
+$$("#fw-quick-chips .fw-chip").forEach((chip) => {
+  chip.addEventListener("click", () => setSelectedFramework(chip.dataset.fw));
+});
+setSelectedFramework(state.buildWith);
 
 $("#make-choose-folder-btn").addEventListener("click", async () => {
   const val = await pickNativeFolder(state.settings.projectsDir);
@@ -723,9 +871,134 @@ function rehydrateProjectFeed(feed) {
       else openAgFileDirect(btn.dataset.reviewFile);
     };
   });
+  feed.querySelectorAll(".proj-bubble-user").forEach((bubble) => {
+    if (bubble.closest(".proj-user-turn")) return;
+    const wrap = document.createElement("div");
+    wrap.className = "proj-user-turn";
+    bubble.parentNode.insertBefore(wrap, bubble);
+    wrap.appendChild(bubble);
+    const actions = document.createElement("div");
+    actions.className = "ag-msg-actions user-actions";
+    actions.innerHTML = `
+      <button type="button" class="ag-icon-action ag-copy-btn" title="Copy">${AG_COPY_SVG}</button>
+      <button type="button" class="ag-icon-action ag-undo-btn" title="Undo to this point">${AG_UNDO_SVG}</button>
+    `;
+    wrap.appendChild(actions);
+  });
+  feed.querySelectorAll(".proj-card-msg").forEach((card) => {
+    if (card.querySelector(".ag-msg-actions")) return;
+    const actions = document.createElement("div");
+    actions.className = "ag-msg-actions";
+    const snapId = card.dataset.snapshotId || "";
+    actions.innerHTML = `
+      <button type="button" class="ag-icon-action ag-copy-btn" title="Copy">${AG_COPY_SVG}</button>
+      ${snapId ? `<button type="button" class="ag-icon-action ag-revert-btn" data-snapshot-id="${escapeAttr(snapId)}" title="Undo to this point">${AG_UNDO_SVG}</button>` : ""}
+    `;
+    card.appendChild(actions);
+  });
   feed.querySelectorAll(".ag-revert-btn[data-snapshot-id]").forEach((btn) => {
     btn.onclick = () => revertToSnapshot(btn.dataset.snapshotId);
   });
+  feed.querySelectorAll(".ag-copy-btn").forEach((btn) => {
+    btn.onclick = () => {
+      const userTurn = btn.closest(".proj-user-turn");
+      const msgCard = btn.closest(".proj-card-msg");
+      const text = userTurn
+        ? (userTurn.querySelector(".proj-bubble-user")?.innerText || "")
+        : (msgCard?.querySelector(".ag-prose-block")?.innerText || msgCard?.innerText || "");
+      copyWithButtonFeedback(btn, text.trim());
+    };
+  });
+  feed.querySelectorAll(".ag-undo-btn").forEach((btn) => {
+    btn.onclick = () => {
+      const userTurn = btn.closest(".proj-user-turn");
+      if (userTurn) undoToTurn(userTurn);
+    };
+  });
+}
+
+const AG_COPY_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+const AG_UNDO_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5v0a5.5 5.5 0 0 1-5.5 5.5H11"/></svg>';
+const AG_CHECK_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+
+async function copyWithButtonFeedback(btn, text) {
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    const orig = btn.innerHTML;
+    btn.classList.add("copied");
+    btn.innerHTML = AG_CHECK_SVG;
+    setTimeout(() => {
+      btn.classList.remove("copied");
+      btn.innerHTML = orig;
+    }, 1400);
+  } catch {}
+}
+
+function buildUserTurnHtml(promptText) {
+  return `
+    <div class="proj-user-turn">
+      <div class="proj-bubble-user">${escapeHtml(promptText)}</div>
+      <div class="ag-msg-actions user-actions">
+        <button type="button" class="ag-icon-action ag-copy-btn" title="Copy">${AG_COPY_SVG}</button>
+        <button type="button" class="ag-icon-action ag-undo-btn" title="Undo to this point">${AG_UNDO_SVG}</button>
+      </div>
+    </div>
+  `;
+}
+
+async function undoToTurn(userTurnEl) {
+  const feed = $("#proj-feed");
+  if (!feed || !userTurnEl) return;
+  const promptText = userTurnEl.querySelector(".proj-bubble-user")?.innerText?.trim() || "";
+  const nextCard = userTurnEl.nextElementSibling?.classList.contains("proj-card-msg") ? userTurnEl.nextElementSibling : null;
+  const snapshotId = nextCard?.dataset.snapshotId || nextCard?.querySelector(".ag-revert-btn[data-snapshot-id]")?.dataset.snapshotId || null;
+
+  const ok = await showInAppDialog({
+    title: "Undo to this point",
+    message: snapshotId
+      ? "Restore your project files to before this message and remove this turn and any later turns from the chat?"
+      : "Remove this message and any later turns from the chat?",
+    confirmText: "Undo to this point",
+    danger: true,
+  });
+  if (!ok) return;
+
+  if (snapshotId && state.activeProjectPath) {
+    const res = await fetch("/api/projects/revert", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ projectDir: state.activeProjectPath, snapshotId }),
+    });
+    const data = await res.json();
+    if (!data.ok) {
+      await showInAppDialog({ title: "Undo failed", message: data.error || "Could not restore snapshot", confirmText: "Close" });
+      return;
+    }
+    agState.tabs.forEach((t) => {
+      if ((t.type === "browser" || t.type === "files" || t.type === "review") && t.id === agState.activeId) {
+        renderAgTabBody();
+      }
+    });
+  }
+
+  let cur = userTurnEl;
+  while (cur) {
+    const next = cur.nextElementSibling;
+    cur.remove();
+    cur = next;
+  }
+  if (feed.children.length === 0) {
+    ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, "Pending", ""));
+    const st = $("#proj-panel-status");
+    if (st) { st.textContent = "Rewound"; st.className = "proj-status-pill"; }
+  }
+  const input = $("#proj-chat-input");
+  if (input && promptText) {
+    input.value = promptText;
+    input.focus();
+  }
+  saveProjectFeed(state.activeProjectPath);
 }
 
 async function revertToSnapshot(snapshotId) {
@@ -784,12 +1057,13 @@ function openExistingProjectView(p) {
     rehydrateProjectFeed(feed);
   } else {
     feed.innerHTML = `
-      ${p.request ? `<div class="proj-bubble-user">${escapeHtml(p.request)}</div>` : ""}
+      ${p.request ? buildUserTurnHtml(p.request) : ""}
       <div class="proj-ready-card">
         <div><strong>Project: ${escapeHtml(p.name)}</strong><div class="setting-desc">${escapeHtml(p.path)}</div></div>
         <button class="btn-outline" id="proj-ready-open-btn">▶ Open / Preview</button>
       </div>`;
     feed.querySelector("#proj-ready-open-btn")?.addEventListener("click", () => $("#proj-open-result-btn").click());
+    rehydrateProjectFeed(feed);
   }
   feed.scrollTop = feed.scrollHeight;
 }
@@ -812,7 +1086,8 @@ async function openActiveProject(name, target, request, projectFolder = null) {
   setProjectStep("ready", "Pending", "");
 
   const feed = $("#proj-feed");
-  feed.innerHTML = `<div class="proj-bubble-user">${escapeHtml(request)}</div>`;
+  feed.innerHTML = buildUserTurnHtml(request);
+  rehydrateProjectFeed(feed);
   const logMsg = document.createElement("div");
   logMsg.className = "proj-card-msg";
   logMsg._turnId = "turn-" + Date.now();
@@ -833,12 +1108,16 @@ async function openActiveProject(name, target, request, projectFolder = null) {
       projectFolder,
       rounds: state.settings.rounds,
       backend: state.activeBackend || null,
+      buildWith: state.buildWith || "auto",
       mode: state.settings.inspectionMode,
       allowRun: !state.settings.askFirst,
     }, (ev, data) => {
       if (ev === "started") {
         state.currentJobId = data.jobId;
-        if (data.snapshotId) logMsg._snapshotId = data.snapshotId;
+        if (data.snapshotId) {
+          logMsg._snapshotId = data.snapshotId;
+          logMsg.dataset.snapshotId = data.snapshotId;
+        }
       } else if (ev === "draft") {
         logMsg._draftData = data;
         renderBuildLogInto(logMsg, logMsg._rawLog || "", { elapsedMs: Date.now() - logMsg._startedAt, running: true, phase: logMsg._phase, draft: data, snapshotId: logMsg._snapshotId, diff: logMsg._diffData });
@@ -861,6 +1140,10 @@ async function openActiveProject(name, target, request, projectFolder = null) {
       } else if (ev === "done") {
         logMsg._done = true;
         clearInterval(liveTimer);
+        if (data.snapshotId) {
+          logMsg._snapshotId = data.snapshotId;
+          logMsg.dataset.snapshotId = data.snapshotId;
+        }
         const ok = data.code === 0;
         renderBuildLogInto(logMsg, logMsg._rawLog || logMsg.textContent, { elapsedMs: Date.now() - logMsg._startedAt, running: false, phase: ok ? "done" : logMsg._phase, draft: logMsg._draftData, snapshotId: logMsg._snapshotId || data.snapshotId, diff: logMsg._diffData });
         ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, ok ? "Done" : "Stopped", ok ? "done" : ""));
@@ -909,10 +1192,22 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
   if (!q && atts.length === 0) return;
   $("#proj-chat-input").value = "";
   const feed = $("#proj-feed");
+  const userTurn = document.createElement("div");
+  userTurn.className = "proj-user-turn";
   const u = document.createElement("div");
   u.className = "proj-bubble-user";
   renderUserBubbleWithAttachments(u, q, atts);
-  feed.appendChild(u);
+  const actions = document.createElement("div");
+  actions.className = "ag-msg-actions user-actions";
+  actions.innerHTML = `
+    <button type="button" class="ag-icon-action ag-copy-btn" title="Copy">${AG_COPY_SVG}</button>
+    <button type="button" class="ag-icon-action ag-undo-btn" title="Undo to this point">${AG_UNDO_SVG}</button>
+  `;
+  userTurn.appendChild(u);
+  userTurn.appendChild(actions);
+  feed.appendChild(userTurn);
+  actions.querySelector(".ag-copy-btn").addEventListener("click", (e) => copyWithButtonFeedback(e.currentTarget, q));
+  actions.querySelector(".ag-undo-btn").addEventListener("click", () => undoToTurn(userTurn));
 
   const fullPrompt = buildPromptWithAttachments(q, atts);
 
@@ -959,6 +1254,7 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
     ? {
         target: "-", request: fullPrompt, projectFolder: state.activeProjectPath,
         rounds: state.settings.rounds, backend: state.activeBackend || null,
+        buildWith: state.buildWith || "auto",
         mode: state.settings.inspectionMode, allowRun: !state.settings.askFirst,
       }
     : {
@@ -969,7 +1265,10 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
   await streamSse(endpoint, payload, (ev, data) => {
     if (ev === "started") {
       state.currentJobId = data.jobId;
-      if (data.snapshotId) a._snapshotId = data.snapshotId;
+      if (data.snapshotId) {
+        a._snapshotId = data.snapshotId;
+        a.dataset.snapshotId = data.snapshotId;
+      }
     } else if (ev === "draft") {
       a._draftData = data;
       renderBuildLogInto(a, acc, { elapsedMs: Date.now() - a._startedAt, running: true, phase: a._phase, draft: data, snapshotId: a._snapshotId, diff: a._diffData });
@@ -990,6 +1289,10 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
     } else if (ev === "done" && endpoint === "/api/rebuild") {
       a._done = true;
       if (chatLiveTimer) clearInterval(chatLiveTimer);
+      if (data.snapshotId) {
+        a._snapshotId = data.snapshotId;
+        a.dataset.snapshotId = data.snapshotId;
+      }
       const ok = data.code === 0;
       renderBuildLogInto(a, acc, { elapsedMs: Date.now() - a._startedAt, running: false, phase: ok ? "done" : a._phase, draft: a._draftData, snapshotId: a._snapshotId || data.snapshotId, diff: a._diffData });
       ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, ok ? "Done" : "Stopped", ok ? "done" : ""));
@@ -2579,15 +2882,18 @@ async function openAgTerminalTab(cwd = "", initialCommand = "") {
   });
   const data = await res.json();
   if (!data.ok) return alert(data.error || "Could not start terminal");
+  const shellName = navigator.platform?.toLowerCase().includes("win") ? "powershell.exe" : "bash";
   const tab = addAgTab({
     id: "tab-" + Date.now() + Math.random(),
     type: "terminal",
-    title: data.task.title,
-    icon: ">_",
+    title: shellName,
+    icon: "term",
     taskId: data.task.id,
     cwd: data.task.cwd,
     cmdHistory: [],
     cmdIdx: -1,
+    typedBuf: "",
+    showSidebar: true,
   });
   refreshAgTasks();
   return tab;
@@ -2644,12 +2950,32 @@ function openAgSideQuestionTab() {
   return addAgTab({ id: "tab-" + Date.now() + Math.random(), type: "question", title: "Side Question", icon: "💬", answer: "" });
 }
 
+const AG_PLUGIN_ICON_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block"><rect x="14" y="3" width="7" height="7" rx="1" transform="rotate(15 17.5 6.5)"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="3" y="5" width="7" height="7" rx="1"/><rect x="12" y="14" width="7" height="7" rx="1"/></svg>';
+const AG_UI_ICONS = {
+  search: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+  review: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h6"/><path d="M12 12v6"/></svg>',
+  file: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
+  term: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block"><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="7 15 10 12 7 9"/><line x1="12" y1="15" x2="16" y2="15"/></svg>',
+  browser: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+  question: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="8" y1="9" x2="16" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/></svg>',
+  plugins: AG_PLUGIN_ICON_SVG,
+};
+
+function renderAgTabIcon(icon) {
+  if (AG_UI_ICONS[icon]) return AG_UI_ICONS[icon];
+  if (icon === "📄") return AG_UI_ICONS.file;
+  if (icon === "🌐") return AG_UI_ICONS.browser;
+  if (icon === "💬") return AG_UI_ICONS.question;
+  if (icon === "📋") return AG_UI_ICONS.review;
+  return escapeHtml(icon || "📄");
+}
+
 function renderAgTabs() {
   const bar = $("#ag-tabs-bar");
   if (!bar) return;
   bar.innerHTML = agState.tabs.map((t) => `
     <div class="ag-tab ${t.id === agState.activeId ? "active" : ""}" data-ag-tab="${escapeAttr(t.id)}">
-      <span>${escapeHtml(t.icon || "📄")}</span>
+      <span class="ui-icon">${renderAgTabIcon(t.icon)}</span>
       <span class="ag-tab-title">${escapeHtml(t.title)}</span>
       <button type="button" class="ag-tab-close" data-ag-close="${escapeAttr(t.id)}" title="Close tab">✕</button>
     </div>
@@ -2690,16 +3016,16 @@ async function renderAgTabBody() {
     body.innerHTML = `
       <div class="ag-launcher">
         <div class="ag-search-wrap">
-          <span>🔍</span>
+          <span class="ui-icon" aria-hidden="true">${AG_UI_ICONS.search}</span>
           <input id="ag-launcher-search" type="text" placeholder="Search or enter a URL" />
         </div>
         <div class="ag-action-list">
-          <button type="button" class="ag-action-item" data-ag-act="review"><span class="ag-action-left"><span class="ag-action-icon">📋</span><span>Review</span></span></button>
-          <button type="button" class="ag-action-item" data-ag-act="open-file"><span class="ag-action-left"><span class="ag-action-icon">📄</span><span>Open File</span></span></button>
-          <button type="button" class="ag-action-item" data-ag-act="terminal"><span class="ag-action-left"><span class="ag-action-icon">&gt;_</span><span>Terminal</span></span></button>
-          <button type="button" class="ag-action-item" data-ag-act="browser"><span class="ag-action-left"><span class="ag-action-icon">🌐</span><span>Browser</span></span></button>
-          <button type="button" class="ag-action-item" data-ag-act="question"><span class="ag-action-left"><span class="ag-action-icon">💬</span><span>Side Question</span></span></button>
-          <button type="button" class="ag-action-item" data-ag-act="plugins"><span class="ag-action-left"><span class="ag-action-icon">🧩</span><span>Plugins</span></span><span>›</span></button>
+          <button type="button" class="ag-action-item" data-ag-act="review"><span class="ag-action-left"><span class="ag-action-icon ui-icon">${AG_UI_ICONS.review}</span><span>Review</span></span></button>
+          <button type="button" class="ag-action-item" data-ag-act="open-file"><span class="ag-action-left"><span class="ag-action-icon ui-icon">${AG_UI_ICONS.file}</span><span>Open File</span></span></button>
+          <button type="button" class="ag-action-item" data-ag-act="terminal"><span class="ag-action-left"><span class="ag-action-icon ui-icon">${AG_UI_ICONS.term}</span><span>Terminal</span></span></button>
+          <button type="button" class="ag-action-item" data-ag-act="browser"><span class="ag-action-left"><span class="ag-action-icon ui-icon">${AG_UI_ICONS.browser}</span><span>Browser</span></span></button>
+          <button type="button" class="ag-action-item" data-ag-act="question"><span class="ag-action-left"><span class="ag-action-icon ui-icon">${AG_UI_ICONS.question}</span><span>Side Question</span></span></button>
+          <button type="button" class="ag-action-item" data-ag-act="plugins"><span class="ag-action-left"><span class="ag-action-icon ui-icon">${AG_UI_ICONS.plugins}</span><span>Plugins</span></span><span>›</span></button>
         </div>
         <div class="ag-tasks-header">
           <span>Background Tasks</span>
@@ -2885,25 +3211,56 @@ async function renderAgTabBody() {
   }
 
   if (tab.type === "terminal") {
+    const termTabs = agState.tabs.filter((t) => t.type === "terminal");
+    const bgTasks = (agState.tasks || []).filter((tk) => !termTabs.some((t) => t.taskId === tk.id));
+    const termIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><polyline points="7 15 10 12 7 9"/><line x1="12" y1="15" x2="16" y2="15"/></svg>';
+    const doneIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="9 12 11.5 14.5 15.5 9.5"/></svg>';
+    const stopIconSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>';
+    const listToggleSvg = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>';
+
     body.innerHTML = `
-      <div class="ag-term-wrap">
-        <div class="ag-term-toolbar">
-          <span>💻 ${escapeHtml(tab.cwd || "PowerShell")}</span>
-          <div style="display:flex; gap:6px;">
-            <button type="button" id="ag-term-clear" class="btn-outline small-btn" style="color:#e5e7eb; border-color:#4b5563;">Clear</button>
-            <button type="button" id="ag-term-kill" class="btn-outline small-btn" style="color:#fca5a5; border-color:#7f1d1d;">Stop</button>
+      <div class="ag-term-shell">
+        <div class="ag-term-main">
+          <div class="ag-term-subbar">
+            <span class="ag-term-subbar-title">${escapeHtml(tab.title || "powershell.exe")}</span>
+            <div class="ag-term-subbar-actions">
+              <button type="button" id="ag-term-sb-toggle" class="ag-term-sidebar-toggle" title="Toggle Terminals & Tasks">${listToggleSvg}</button>
+            </div>
           </div>
+          <div id="ag-term-canvas" class="ag-term-canvas" tabindex="0"><span id="ag-term-out"></span><span id="ag-term-inline" class="ag-term-inline-line"><span id="ag-term-typed" class="ag-term-typed">${escapeHtml(tab.typedBuf || "")}</span><span class="ag-term-cursor"></span></span></div>
+          <input id="ag-term-in" class="ag-term-hidden-input" type="text" autocomplete="off" spellcheck="false" />
         </div>
-        <pre id="ag-term-out" class="ag-term-output"></pre>
-        <div class="ag-term-input-row">
-          <span class="ag-term-prompt">&gt;</span>
-          <input id="ag-term-in" class="ag-term-input" type="text" placeholder="Type a command and press Enter (e.g. dir, npm run dev, python --version)..." />
-        </div>
+        <aside id="ag-term-sidebar" class="ag-term-sidebar ${tab.showSidebar === false ? "hidden" : ""}">
+          <div>
+            <div class="ag-term-sb-group-title">Terminals</div>
+            ${termTabs.map((tt) => `
+              <button type="button" class="ag-term-sb-item ${tt.id === tab.id ? "active" : ""}" data-sb-tab="${escapeAttr(tt.id)}">
+                <span class="ag-term-sb-icon">${termIconSvg}</span>
+                <span>${escapeHtml(tt.title)}</span>
+              </button>
+            `).join("")}
+          </div>
+          <div>
+            <div class="ag-term-sb-group-title">Background Tasks</div>
+            ${bgTasks.length === 0
+              ? '<div class="ag-term-sb-group-title" style="opacity:0.7;">No background tasks</div>'
+              : bgTasks.map((tk) => `
+                <button type="button" class="ag-term-sb-item" data-sb-task="${escapeAttr(tk.id)}" title="${escapeAttr(tk.title)}">
+                  <span class="ag-term-sb-icon">${tk.status === "running" ? termIconSvg : (tk.status === "done" ? doneIconSvg : stopIconSvg)}</span>
+                  <span>${escapeHtml(tk.title)}</span>
+                </button>
+              `).join("")}
+          </div>
+        </aside>
       </div>
     `;
+    const canvasEl = $("#ag-term-canvas");
     const outEl = $("#ag-term-out");
+    const typedEl = $("#ag-term-typed");
     const inEl = $("#ag-term-in");
-    inEl.focus();
+    const focusTerm = () => inEl.focus();
+    canvasEl.addEventListener("click", focusTerm);
+    focusTerm();
 
     let streamState = agState.termStreams.get(tab.taskId);
     if (!streamState) {
@@ -2918,7 +3275,7 @@ async function renderAgTabBody() {
           span.className = entry.stream || "stdout";
           span.textContent = entry.text;
           $("#ag-term-out").appendChild(span);
-          $("#ag-term-out").scrollTop = $("#ag-term-out").scrollHeight;
+          canvasEl.scrollTop = canvasEl.scrollHeight;
         }
       };
       es.addEventListener("init", (e) => {
@@ -2932,7 +3289,7 @@ async function renderAgTabBody() {
             span.textContent = entry.text;
             $("#ag-term-out").appendChild(span);
           });
-          $("#ag-term-out").scrollTop = $("#ag-term-out").scrollHeight;
+          canvasEl.scrollTop = canvasEl.scrollHeight;
         }
       });
       es.addEventListener("output", (e) => appendChunk(JSON.parse(e.data)));
@@ -2945,35 +3302,74 @@ async function renderAgTabBody() {
         span.textContent = entry.text;
         outEl.appendChild(span);
       });
-      outEl.scrollTop = outEl.scrollHeight;
+      canvasEl.scrollTop = canvasEl.scrollHeight;
     }
 
+    inEl.value = tab.typedBuf || "";
+    inEl.addEventListener("input", () => {
+      tab.typedBuf = inEl.value;
+      if (typedEl) typedEl.textContent = tab.typedBuf;
+      canvasEl.scrollTop = canvasEl.scrollHeight;
+    });
     inEl.addEventListener("keydown", async (e) => {
       if (e.key === "ArrowUp" && tab.cmdHistory.length > 0) {
         e.preventDefault();
         tab.cmdIdx = tab.cmdIdx <= 0 ? tab.cmdHistory.length - 1 : tab.cmdIdx - 1;
         inEl.value = tab.cmdHistory[tab.cmdIdx] || "";
+        tab.typedBuf = inEl.value;
+        if (typedEl) typedEl.textContent = tab.typedBuf;
+        return;
+      }
+      if (e.key === "ArrowDown" && tab.cmdHistory.length > 0) {
+        e.preventDefault();
+        tab.cmdIdx = tab.cmdIdx >= tab.cmdHistory.length - 1 ? tab.cmdHistory.length : tab.cmdIdx + 1;
+        inEl.value = tab.cmdHistory[tab.cmdIdx] || "";
+        tab.typedBuf = inEl.value;
+        if (typedEl) typedEl.textContent = tab.typedBuf;
+        return;
+      }
+      if (e.key === "c" && e.ctrlKey) {
+        tab.typedBuf = "";
+        inEl.value = "";
+        if (typedEl) typedEl.textContent = "";
+        const span = document.createElement("span");
+        span.className = "system";
+        span.textContent = "^C\nPS " + (tab.cwd || "") + "> ";
+        outEl.appendChild(span);
+        canvasEl.scrollTop = canvasEl.scrollHeight;
         return;
       }
       if (e.key !== "Enter") return;
       const cmd = inEl.value;
       inEl.value = "";
+      tab.typedBuf = "";
+      if (typedEl) typedEl.textContent = "";
       if (cmd.trim()) tab.cmdHistory.push(cmd);
       tab.cmdIdx = tab.cmdHistory.length;
       const span = document.createElement("span");
       span.className = "system";
-      span.textContent = `> ${cmd}\n`;
+      span.textContent = `${cmd}\n`;
       outEl.appendChild(span);
-      outEl.scrollTop = outEl.scrollHeight;
+      canvasEl.scrollTop = canvasEl.scrollHeight;
       await fetch(`/api/tasks/${encodeURIComponent(tab.taskId)}/input`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ input: cmd }),
       });
     });
-    $("#ag-term-clear").addEventListener("click", () => { outEl.innerHTML = ""; streamState.lines = []; });
-    $("#ag-term-kill").addEventListener("click", async () => {
-      await fetch(`/api/tasks/${encodeURIComponent(tab.taskId)}/kill`, { method: "POST" });
-      refreshAgTasks();
+
+    $("#ag-term-sb-toggle")?.addEventListener("click", () => {
+      tab.showSidebar = tab.showSidebar === false;
+      $("#ag-term-sidebar")?.classList.toggle("hidden", tab.showSidebar === false);
+    });
+    body.querySelectorAll("[data-sb-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        agState.activeId = btn.dataset.sbTab;
+        renderAgTabs();
+        renderAgTabBody();
+      });
+    });
+    body.querySelectorAll("[data-sb-task]").forEach((btn) => {
+      btn.addEventListener("click", () => openAgTaskOutputTab(btn.dataset.sbTask));
     });
     return;
   }
@@ -3401,7 +3797,7 @@ function renderBuildLogInto(container, rawText, opts = {}) {
 
   const bodyHtml = blocks.map((b) => {
     if (b.type === "skills") {
-      return `<div class="ag-skills-pill-row"><span>🧩</span><strong>Skills:</strong><span>${escapeHtml(b.text)}</span></div>`;
+      return `<div class="ag-skills-pill-row"><span class="ui-icon" aria-hidden="true">${AG_PLUGIN_ICON_SVG}</span><strong>Skills:</strong><span>${escapeHtml(b.text)}</span></div>`;
     }
     if (b.type === "phase") {
       return `<div class="ag-phase-line">${linkifyFilePaths(escapeHtml(b.text))}</div>`;
@@ -3419,7 +3815,7 @@ function renderBuildLogInto(container, rawText, opts = {}) {
             <span>${diff.files.length} file${diff.files.length === 1 ? "" : "s"} changed</span>
             <span class="ag-fc-counts"><span class="ag-diff-add">+${diff.totalAdded}</span><span class="ag-diff-del">-${diff.totalRemoved}</span></span>
           </div>
-          <button type="button" class="btn-outline small-btn ag-open-review-all">📋 Review</button>
+          <button type="button" class="btn-outline small-btn ag-open-review-all" style="display:inline-flex;align-items:center;gap:5px;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h6"/><path d="M12 12v6"/></svg><span>Review</span></button>
         </div>
         <div class="ag-fc-list">
           ${diff.files.map((f) => {
@@ -3440,14 +3836,21 @@ function renderBuildLogInto(container, rawText, opts = {}) {
     `;
   }
 
-  const revertBarHtml = (!opts.running && opts.snapshotId) ? `
-    <div class="ag-turn-actions-bar">
-      <span style="color:var(--text-muted);">Snapshot saved before this turn</span>
-      <button type="button" class="ag-revert-btn" data-snapshot-id="${escapeAttr(opts.snapshotId)}" title="Revert project files to before this change">↩ Revert</button>
+  if (opts.snapshotId) container.dataset.snapshotId = opts.snapshotId;
+  const revertBarHtml = !opts.running ? `
+    <div class="ag-msg-actions">
+      <button type="button" class="ag-icon-action ag-copy-btn" title="Copy">${AG_COPY_SVG}</button>
+      ${opts.snapshotId ? `<button type="button" class="ag-icon-action ag-revert-btn" data-snapshot-id="${escapeAttr(opts.snapshotId)}" title="Undo to this point">${AG_UNDO_SVG}</button>` : ""}
     </div>
   ` : "";
 
   container.innerHTML = `<div class="ag-build-stream">${checklistHtml}${workedHtml}${bodyHtml}${diffCardHtml}${revertBarHtml}</div>`;
+  container.querySelectorAll(".ag-copy-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const txt = container.querySelector(".ag-prose-block")?.innerText || container.innerText || "";
+      copyWithButtonFeedback(btn, txt.trim());
+    });
+  });
   container.querySelectorAll(".ag-file-link[data-open-file]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.preventDefault();
