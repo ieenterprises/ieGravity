@@ -29,9 +29,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-venv \
     curl \
     bash \
+    chromium \
     libsqlite3-0 \
     postgresql-client \
     && rm -rf /var/lib/apt/lists/*
+
+# Install uv / uvx for MCP plugins (comfy-mcp, trellis-mcp, blender-mcp, etc.)
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/
 
 # Install Linux CLI binary
 COPY --from=cli-builder /src/craft-anything-main/target/release/craft-anything-cli /usr/local/bin/craft-anything-cli
