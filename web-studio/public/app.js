@@ -848,6 +848,10 @@ async function openHomeChat(reqText, ctx = {}) {
       target: ctx.target && ctx.target !== "-" ? ctx.target : null,
       backend: state.activeBackend || null,
       mode: state.settings.inspectionMode,
+      buildWith: ctx.buildWith || state.buildWith || "auto",
+      localAssets: Boolean($("#proj-gen-assets")?.checked),
+      rounds: state.settings.rounds,
+      allowRun: !state.settings.askFirst,
     }, (ev, data) => {
       if (ev === "started") {
         state.currentJobId = data.jobId;
@@ -1561,6 +1565,10 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
     : {
         question: fullPrompt, project: state.activeProjectPath || null,
         backend: state.activeBackend || null, mode: state.settings.inspectionMode,
+        buildWith: state.buildWith || "auto",
+        localAssets: Boolean($("#proj-gen-assets")?.checked),
+        rounds: state.settings.rounds,
+        allowRun: !state.settings.askFirst,
       };
 
   await streamSse(endpoint, payload, (ev, data) => {

@@ -235,9 +235,25 @@ const AGENT_TOOLS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "build_app",
+      description: "Build or heavily modify a full website, web app, game, animated video, or software project using ieGravity's Study -> Build -> Check -> Ready pipeline (craft-anything-cli rebuild). Use this whenever the user asks to build, create, make, or implement a full app/website/game/video or multi-file feature.",
+      parameters: {
+        type: "object",
+        properties: {
+          request: { type: "string", description: "Complete build specification for the project" },
+          buildWith: { type: "string", description: "Optional stack/framework (e.g. Next.js, React + TS, TypeScript, HTML/CSS, Python, Rust, Flutter, ReelFactory)" },
+          target: { type: "string", description: "Optional reference URL or file path" },
+        },
+        required: ["request"],
+      },
+    },
+  },
 ];
 
-async function executeAgentTool(name, args, rootDir, send) {
+async function executeAgentTool(name, args, rootDir, send, ctx = {}) {
   const safePath = (p) => path.isAbsolute(String(p)) ? path.resolve(String(p)) : path.resolve(rootDir, String(p));
   if (name === "run_command") {
     const task = createBgTask({
@@ -412,10 +428,60 @@ async function executeAgentTool(name, args, rootDir, send) {
     send("event", { type: "message", text: "", uiAction: { action: args.action, filePath: args.filePath, tab: args.tab } });
     return { ok: true, opened: args.action };
   }
+  if (name === "build_app") {
+    const buildReq = String(args.request || ctx.question || "").trim();
+    const { effectiveBuildWith, frameworkHint } = resolveFrameworkBuild(args.buildWith || ctx.buildWith || "auto", buildReq);
+    const { context: skillCtx } = getActiveSkillsContext(buildReq);
+    const imgCfg = readImageApiConfig();
+    const hasImageApi = Boolean(imgCfg.apiKey || process.env.IECLOUDBASE_API_KEY || process.env.DEEPINFRA_API_KEY);
+    const fluxHint = hasImageApi
+      ? ` Call POST http://127.0.0.1:${PORT}/api/media/generate-image with JSON {"projectDir":"${rootDir.replace(/\\/g, "\\\\")}","prompt":"...","filename":"hero.png"} to generate real 2D FLUX images (${imgCfg.model}) directly into app/public/images/.`
+      : "";
+    const localMediaHint = ctx.localAssets
+      ? `\n[2D & 3D Assets Enabled]: Use Sculta (sculta_mcp / sculta-3d), Blender, or Three.js for 3D .glb meshes and scenes, saving generated files into app/public/ with relative paths.${fluxHint}`
+      : "";
+    const enriched = buildReq + frameworkHint + localMediaHint + (skillCtx ? `\n\n${skillCtx}` : "");
+    const cliArgs = [
+      ...buildGlobalFlags({ mode: ctx.mode, allowRun: ctx.allowRun }),
+      "rebuild",
+      args.target && String(args.target).trim() ? String(args.target).trim() : "-",
+      enriched,
+      "--unattended",
+      "--project-folder",
+      rootDir,
+    ];
+    if (ctx.backend) cliArgs.push("--backend", String(ctx.backend));
+    const alreadyExists = fs.existsSync(path.join(rootDir, "app")) || fs.existsSync(path.join(rootDir, "craft.json"));
+    if (effectiveBuildWith && !alreadyExists) cliArgs.push("--build-with", effectiveBuildWith);
+    if (ctx.rounds !== undefined && ctx.rounds !== null) cliArgs.push("--rounds", String(ctx.rounds));
+
+    send("note", { text: `🚀 Starting Study → Build → Check → Ready pipeline in ${rootDir}...\n` });
+    const exitCode = await new Promise((resolve) => {
+      const child = spawn(CLI_PATH, cliArgs, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: getCliEnv() });
+      let lineBuf = "";
+      child.stdout.on("data", (chunk) => {
+        lineBuf += chunk.toString("utf8");
+        const lines = lineBuf.split(/\r?\n/);
+        lineBuf = lines.pop() ?? "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          const parsed = parseJsonSafe(trimmed);
+          send("event", parsed || { type: "text", text: trimmed });
+        }
+      });
+      child.stderr.on("data", (chunk) => {
+        const txt = chunk.toString("utf8").trim();
+        if (txt) send("note", { text: txt });
+      });
+      child.on("close", (code) => resolve(code ?? 1));
+    });
+    return { ok: exitCode === 0, exitCode, projectDir: rootDir };
+  }
   return { ok: false, error: `Unknown tool: ${name}` };
 }
 
-async function runAutonomousAgentLoop({ brain, question, enrichedQuestion, projectDir, send, req }) {
+async function runAutonomousAgentLoop({ brain, question, enrichedQuestion, projectDir, send, req, ctx = {} }) {
   const rootDir = projectDir && fs.existsSync(projectDir) ? projectDir : DEFAULT_PROJECTS_DIR;
   let aborted = false;
   req.on("close", () => { aborted = true; });
@@ -423,7 +489,8 @@ async function runAutonomousAgentLoop({ brain, question, enrichedQuestion, proje
   const sysPrompt = [
     "You are ieGravity's autonomous AI agent (matching Antigravity and Claude Code).",
     `Active workspace/project directory: ${rootDir}`,
-    "You have real tools to run terminal commands, read/write/edit/list/search files, search the web, fetch URLs, run git/GitHub actions, generate FLUX 2D images, install skills/MCP plugins, and open Workspace UI panels.",
+    "You have real tools to run terminal commands, read/write/edit/list/search files, search the web, fetch URLs, run git/GitHub actions, generate FLUX 2D images, install skills/MCP plugins, open Workspace UI panels, and run `build_app` (the full Study -> Build -> Check -> Ready pipeline).",
+    "When the user asks to build, create, or make a full website, app, game, or animated video, call `build_app` (after optionally calling `web_search`, `fetch_url`, or `generate_image` first if helpful).",
     "Use tools whenever needed to gather real facts or perform requested actions. Never invent file contents or command outputs. Respond concisely in clean Markdown.",
   ].join("\n");
 
@@ -459,7 +526,7 @@ async function runAutonomousAgentLoop({ brain, question, enrichedQuestion, proje
       send("note", { text: `🔧 ${fnName}(${JSON.stringify(fnArgs).slice(0, 80)})\n` });
       let result;
       try {
-        result = await executeAgentTool(fnName, fnArgs, rootDir, send);
+        result = await executeAgentTool(fnName, fnArgs, rootDir, send, ctx);
       } catch (err) {
         result = { ok: false, error: err.message };
       }
@@ -2252,6 +2319,16 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { ok: true, restored });
   }
 
+  if (req.method === "GET" && pathname === "/api/agent/status") {
+    const brain = await resolveActiveAgentBrain();
+    return sendJson(res, 200, {
+      ok: true,
+      agentLoopActive: Boolean(brain),
+      brain: brain ? { name: brain.name, model: brain.model, baseUrl: brain.baseUrl } : null,
+      tools: AGENT_TOOLS.map((t) => t.function.name),
+    });
+  }
+
   if (req.method === "POST" && pathname === "/api/intent") {
     const body = await readJson(req);
     const text = String(body.text || "");
@@ -2259,6 +2336,15 @@ async function handleApi(req, res, url) {
     const uiAct = parseUiActionIntent(text);
     if (uiAct) {
       return sendJson(res, 200, { ok: true, intent: "ui_action", ...uiAct, conversational: true, url: null });
+    }
+    const resIntent = classifyPromptIntent(text, target);
+    if (resIntent.intent === "preview_url") {
+      return sendJson(res, 200, { ok: true, intent: "preview_url", url: resIntent.url, conversational: true });
+    }
+    // When the Autonomous Agentic Loop is active, route ALL Auto prompts through /api/chat (which has build_app + all tools)
+    const agentBrain = await resolveActiveAgentBrain();
+    if (agentBrain) {
+      return sendJson(res, 200, { ok: true, intent: "chat", conversational: true, agentLoop: true, url: resIntent.url || null });
     }
     if (
       parseGitPushIntent(text) || parseGitCloneIntent(text) || parseGitInfoIntent(text) ||
@@ -2268,7 +2354,6 @@ async function handleApi(req, res, url) {
     ) {
       return sendJson(res, 200, { ok: true, intent: "chat", conversational: true, url: null });
     }
-    const resIntent = classifyPromptIntent(text, target);
     return sendJson(res, 200, { ok: true, intent: resIntent.intent, url: resIntent.url, conversational: resIntent.conversational });
   }
 
@@ -2526,7 +2611,7 @@ async function handleApi(req, res, url) {
 
   if (req.method === "POST" && pathname === "/api/chat") {
     const body = await readJson(req);
-    const { question, target, backend, beginner, mode, project, allowRun } = body;
+    const { question, target, backend, beginner, mode, project, allowRun, buildWith, localAssets, rounds } = body;
     if (!question || !String(question).trim()) return sendJson(res, 400, { error: "Question is required" });
 
     const pushUrl = parseGitPushIntent(question);
@@ -2884,6 +2969,7 @@ async function handleApi(req, res, url) {
         projectDir: isDirProject ? String(project) : DEFAULT_PROJECTS_DIR,
         send,
         req,
+        ctx: { question, backend, mode, allowRun, buildWith, localAssets, rounds },
       }).catch(() => false);
       if (handled) {
         send("done", { code: 0, jobId });
