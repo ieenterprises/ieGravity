@@ -1724,7 +1724,7 @@ const FRAMEWORK_SPECS = {
     hint: "\n[Framework Blueprint: Plain HTML, CSS, and Vanilla JavaScript]\nBuild directly in app/ as a static site: app/index.html (entry point), app/style.css, and app/main.js (if interactivity is needed). No frameworks, no bundlers, no custom server binary required.",
   },
   "Next.js": {
-    cliStack: "Next.js",
+    cliStack: "Next.js + TypeScript",
     hint: "\n[Framework Blueprint: Next.js (React + TypeScript + App Router)]\nMANDATORY: Build a real Next.js project in app/ (do NOT fall back to plain HTML/CSS/JS).\nRequired structure: app/package.json (with next, react, react-dom, typescript, @types/react, @types/node, and scripts: dev, build, start), app/tsconfig.json, app/next.config.mjs (or next.config.ts), app/src/app/layout.tsx, app/src/app/page.tsx, app/src/app/globals.css, and modular components under app/src/components/. Run `npm install` and `npm run build` inside app/ to verify zero TypeScript/build errors.",
   },
   "React (Vite + TypeScript)": {
@@ -1732,43 +1732,43 @@ const FRAMEWORK_SPECS = {
     hint: "\n[Framework Blueprint: React + Vite + TypeScript]\nMANDATORY: Build a real Vite + React + TypeScript project in app/ (do NOT fall back to plain HTML/CSS/JS).\nRequired structure: app/package.json (react, react-dom, vite, @vitejs/plugin-react, typescript, @types/react, @types/react-dom; scripts: dev, build, preview), app/tsconfig.json, app/vite.config.ts, app/index.html, app/src/main.tsx, app/src/App.tsx, and components under app/src/components/. Run `npm install` and `npm run build` inside app/ so app/dist/index.html is generated.",
   },
   "React (Vite + JavaScript)": {
-    cliStack: "React (Vite)",
+    cliStack: "Builder's choice",
     hint: "\n[Framework Blueprint: React + Vite + JavaScript]\nMANDATORY: Build a real Vite + React project in app/.\nRequired structure: app/package.json (react, react-dom, vite, @vitejs/plugin-react; scripts: dev, build, preview), app/vite.config.js, app/index.html, app/src/main.jsx, app/src/App.jsx, and components under app/src/components/. Run `npm install` and `npm run build` inside app/ so app/dist/index.html is generated.",
   },
   "TypeScript (Vite)": {
-    cliStack: "TypeScript (Vite)",
+    cliStack: "Builder's choice",
     hint: "\n[Framework Blueprint: TypeScript + Vite]\nMANDATORY: Build a TypeScript + Vite project in app/.\nRequired structure: app/package.json (vite, typescript; scripts: dev, build, preview), app/tsconfig.json, app/index.html, app/src/main.ts, app/src/style.css, and typed modules under app/src/. Run `npm install` and `npm run build` inside app/ so app/dist/index.html is generated.",
   },
   "Vue 3 (Vite)": {
-    cliStack: "Vue 3 (Vite)",
+    cliStack: "Builder's choice",
     hint: "\n[Framework Blueprint: Vue 3 + Vite]\nMANDATORY: Build a Vue 3 Composition API project in app/.\nRequired structure: app/package.json (vue, vite, @vitejs/plugin-vue; scripts: dev, build, preview), app/vite.config.js, app/index.html, app/src/main.js, app/src/App.vue, and components under app/src/components/. Run `npm install` and `npm run build` inside app/.",
   },
   SvelteKit: {
-    cliStack: "SvelteKit",
+    cliStack: "Builder's choice",
     hint: "\n[Framework Blueprint: SvelteKit]\nMANDATORY: Build a SvelteKit project in app/ with app/package.json, app/svelte.config.js, app/vite.config.js, app/src/app.html, app/src/routes/+page.svelte, and components under app/src/lib/. Run `npm install` and `npm run build` inside app/.",
   },
   Astro: {
-    cliStack: "Astro",
+    cliStack: "Builder's choice",
     hint: "\n[Framework Blueprint: Astro]\nMANDATORY: Build an Astro project in app/ with app/package.json, app/astro.config.mjs, app/src/pages/index.astro, app/src/layouts/, and app/src/components/. Run `npm install` and `npm run build` inside app/ so app/dist/index.html is generated.",
   },
   Angular: {
-    cliStack: "Angular",
+    cliStack: "Builder's choice",
     hint: "\n[Framework Blueprint: Angular + TypeScript]\nMANDATORY: Build an Angular project in app/ with app/package.json, app/angular.json, app/tsconfig.json, app/src/index.html, app/src/main.ts, and app/src/app/app.component.ts.",
   },
   "Node.js (Express / TypeScript)": {
-    cliStack: "Node.js (Express + TypeScript)",
+    cliStack: "Builder's choice",
     hint: "\n[Framework Blueprint: Node.js + Express + TypeScript]\nMANDATORY: Build a Node.js + Express + TypeScript service in app/.\nRequired structure: app/package.json (express, typescript, tsx, @types/express, @types/node; scripts: build, start), app/tsconfig.json, app/src/index.ts, routes/controllers under app/src/. Include a --screenshot or health endpoint if applicable.",
   },
   "Python (FastAPI)": {
-    cliStack: "Python (FastAPI)",
+    cliStack: "Python",
     hint: "\n[Framework Blueprint: Python + FastAPI]\nMANDATORY: Build a Python FastAPI application in app/.\nRequired structure: app/requirements.txt (fastapi, uvicorn, pydantic), app/main.py (FastAPI app instance `app`), modular routers/models under app/.",
   },
   "Python (Flask)": {
-    cliStack: "Python (Flask)",
+    cliStack: "Python",
     hint: "\n[Framework Blueprint: Python + Flask]\nMANDATORY: Build a Python Flask application in app/.\nRequired structure: app/requirements.txt (flask), app/app.py, app/templates/, app/static/.",
   },
   "Rust (Axum)": {
-    cliStack: "Rust (Axum)",
+    cliStack: "rust",
     hint: "\n[Framework Blueprint: Rust + Axum]\nMANDATORY: Build a Rust Axum web server in app/.\nRequired structure: app/Cargo.toml (axum, tokio, serde, serde_json, tower-http), app/src/main.rs, modular handlers/routes under app/src/. Verify with `cargo check` / `cargo build` inside app/.",
   },
   Go: {
@@ -1776,19 +1776,19 @@ const FRAMEWORK_SPECS = {
     hint: "\n[Framework Blueprint: Go]\nMANDATORY: Build a Go application in app/.\nRequired structure: app/go.mod, app/main.go, and clean packages under app/. Verify with `go build ./...` inside app/.",
   },
   Flutter: {
-    cliStack: "Flutter",
+    cliStack: "Builder's choice",
     hint: "\n[Framework Blueprint: Flutter (Dart)]\nMANDATORY: Build a Flutter project in app/ (do NOT fall back to HTML/CSS/JS).\nRequired structure: app/pubspec.yaml, app/lib/main.dart, modular widgets/screens under app/lib/screens/ and app/lib/widgets/, and app/test/widget_test.dart.",
   },
   "React Native (Expo)": {
-    cliStack: "React Native (Expo)",
+    cliStack: "Builder's choice",
     hint: "\n[Framework Blueprint: React Native (Expo + TypeScript)]\nMANDATORY: Build an Expo React Native project in app/.\nRequired structure: app/package.json (expo, react, react-native, typescript), app/app.json, app/tsconfig.json, app/App.tsx (or app/app/ with Expo Router), and components under app/components/.",
   },
   "Rust (egui)": {
-    cliStack: "Rust (egui)",
+    cliStack: "Rust + egui (eframe)",
     hint: "\n[Framework Blueprint: Rust + egui / eframe]\nMANDATORY: Build a native Rust egui/eframe desktop app in app/ with app/Cargo.toml (eframe, egui) and app/src/main.rs, supporting --screenshot and --self-test.",
   },
   Tauri: {
-    cliStack: "Tauri",
+    cliStack: "Builder's choice",
     hint: "\n[Framework Blueprint: Tauri (Rust + Web Frontend)]\nMANDATORY: Build a Tauri desktop app in app/ with app/package.json, app/src/, and app/src-tauri/{Cargo.toml, tauri.conf.json, src/main.rs}.",
   },
   Electron: {
@@ -1800,7 +1800,7 @@ const FRAMEWORK_SPECS = {
     hint: "\n[Framework Blueprint: Phaser 3 (2D Web Game)]\nBuild a Phaser 3 game in app/ with app/index.html and modular scenes under app/src/ (or app/main.js).",
   },
   "Three.js": {
-    cliStack: "Three.js",
+    cliStack: "Builder's choice",
     hint: "\n[Framework Blueprint: Three.js (3D WebGL)]\nBuild a Three.js 3D web experience in app/ with app/index.html (or Vite + Three.js in app/package.json) and clean scene/camera/renderer modules.",
   },
   Godot: {
@@ -1808,7 +1808,7 @@ const FRAMEWORK_SPECS = {
     hint: "\n[Framework Blueprint: Godot Engine]\nBuild a Godot project in app/ with app/project.godot, scenes (.tscn), and GDScript (.gd) files.",
   },
   "Rust (Bevy)": {
-    cliStack: "Rust (Bevy)",
+    cliStack: "Bevy",
     hint: "\n[Framework Blueprint: Rust + Bevy Engine]\nMANDATORY: Build a Rust Bevy project in app/ with app/Cargo.toml (bevy) and app/src/main.rs.",
   },
 };
