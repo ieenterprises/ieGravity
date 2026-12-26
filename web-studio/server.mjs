@@ -2332,7 +2332,8 @@ function resolveFrameworkBuild(buildWith, requestText) {
       "--unattended",
     ];
     if (backend) args.push("--backend", String(backend));
-    if (effectiveBuildWith) args.push("--build-with", effectiveBuildWith);
+    const projectAlreadyExists = Boolean(projectFolder && fs.existsSync(String(projectFolder)));
+    if (effectiveBuildWith && !projectAlreadyExists) args.push("--build-with", effectiveBuildWith);
     if (rounds !== undefined && rounds !== null) args.push("--rounds", String(rounds));
     if (projectFolder) args.push("--project-folder", String(projectFolder));
 
