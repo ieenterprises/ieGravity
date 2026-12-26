@@ -1310,12 +1310,13 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && pathname === "/api/plugins") {
     const body = await readJson(req);
     const { action = "add", id, command, args = "" } = body;
+    const safeId = String(id || "").trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
     if (action === "remove") {
       const out = await runCli(["plugins-remove", "--id", String(id), "--json"]);
       return sendJson(res, out.code === 0 ? 200 : 400, { ok: out.code === 0, data: parseJsonSafe(out.stdout), stderr: out.stderr });
     }
     const cmdName = action === "test" ? "plugins-test" : "plugins-add";
-    const cliArgs = [cmdName, "--id", String(id), "--command", String(command), "--json"];
+    const cliArgs = [cmdName, "--id", safeId || String(id), "--command", String(command), "--json"];
     if (args && String(args).trim()) {
       cliArgs.push("--args", String(args).trim());
     }
