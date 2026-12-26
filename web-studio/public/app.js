@@ -3136,7 +3136,16 @@ async function loadBackends() {
           loadBackends();
         });
         card.querySelector("[data-rem]").addEventListener("click", async () => {
-          await fetch("/api/ai/backends", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "remove", name: b.name }) });
+          const r = await fetch("/api/ai/backends", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "remove", name: b.name }) });
+          const d = await r.json().catch(() => ({}));
+          if (r.ok && d.ok !== false) {
+            if (state.activeBackend === b.name) {
+              state.activeBackend = "";
+              localStorage.setItem("craft_studio_backend", "");
+            }
+          } else {
+            await showInAppDialog({ title: "Remove AI provider", message: d.stderr || d.stdout || d.error || "Could not remove provider.", confirmText: "Close" });
+          }
           loadBackends();
         });
         const sel = card.querySelector("[data-model-sel]");

@@ -1864,6 +1864,17 @@ async function handleApi(req, res, url) {
         cmd = "bash";
         args = ["-lc", "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"];
       }
+    } else if (engine === "rizin") {
+      const enginesBase = DATA_DIR ? path.join(DATA_DIR, "engines") : path.join(os.homedir(), ".iegravity", "engines");
+      const rizinDir = path.join(enginesBase, "rizin");
+      fs.mkdirSync(rizinDir, { recursive: true });
+      if (process.platform === "win32") {
+        cmd = "powershell";
+        args = ["-NoProfile", "-Command", `$rel = Invoke-RestMethod 'https://api.github.com/repos/rizinorg/rizin/releases/latest'; $asset = $rel.assets | Where-Object { $_.name -match 'x86_64.*\\.zip$' } | Select-Object -First 1; if (-not $asset) { Write-Error 'No Windows x86_64 zip found'; exit 1 }; $zip = '${rizinDir.replace(/'/g, "''")}\\rizin.zip'; Invoke-WebRequest $asset.browser_download_url -OutFile $zip; Expand-Archive -Path $zip -DestinationPath '${rizinDir.replace(/'/g, "''")}' -Force; Remove-Item $zip -Force; Write-Output 'Installed Rizin to ${rizinDir.replace(/'/g, "''")}'`];
+      } else {
+        cmd = "bash";
+        args = ["-lc", `set -e; URL=$(curl -fsSL https://api.github.com/repos/rizinorg/rizin/releases/latest | grep -o 'https://[^"]*static-x86_64\\.tar\\.xz' | head -n1); echo "Downloading $URL..."; curl -fsSL -o /tmp/rizin.tar.xz "$URL"; tar -xf /tmp/rizin.tar.xz -C "${rizinDir}" --strip-components=1; rm -f /tmp/rizin.tar.xz; ln -sf "${rizinDir}/bin/rizin" /usr/local/bin/rizin 2>/dev/null || true; echo "Installed Rizin to ${rizinDir}/bin/rizin"`];
+      }
     } else if (engine === "stride") {
       const enginesBase = DATA_DIR ? path.join(DATA_DIR, "engines") : path.join(os.homedir(), ".iegravity", "engines");
       const strideDir = path.join(enginesBase, "stride");
@@ -2448,6 +2459,11 @@ async function handleApi(req, res, url) {
 
     if (action === "remove") {
       const out = await runCli(["ai", "remove", name]);
+      const keysMap = readAgentBrainKeys();
+      if (keysMap[name]) {
+        delete keysMap[name];
+        try { fs.writeFileSync(AGENT_BRAIN_KEYS_FILE, JSON.stringify(keysMap, null, 2)); } catch {}
+      }
       return sendJson(res, out.code === 0 ? 200 : 400, { ok: out.code === 0, stdout: out.stdout, stderr: out.stderr });
     }
     if (action === "on" || action === "off") {
