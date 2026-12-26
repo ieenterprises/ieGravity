@@ -393,6 +393,13 @@ const SKILL_ALIASES = {
   "everything-claude-code": "https://github.com/affaan-m/everything-claude-code.git",
   hyperframe: "https://github.com/heygen-com/hyperframes.git",
   hyperframes: "https://github.com/heygen-com/hyperframes.git",
+  "ui-ux-pro-max": "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill.git",
+  impeccable: "https://github.com/pbakaus/impeccable.git",
+  "react-bits": "https://github.com/DavidHDev/react-bits.git",
+  "design-extract": "https://github.com/Manavarya09/design-extract.git",
+  designlang: "https://github.com/Manavarya09/design-extract.git",
+  "websites-to-worlds-skills": "https://github.com/hichipli/websites-to-worlds-skills.git",
+  "find-skills": "https://github.com/vercel-labs/skills.git",
 };
 
 const CORE_ENGINEERING_RULES = `[Core Engineering Rules — Antigravity Standard]
@@ -438,6 +445,11 @@ const BUILTIN_SKILLS = [
   { id: "blender-3d-mcp", source: "built-in", name: "blender-3d-mcp", description: "Create, texture, and export 3D models and scenes using local Blender (bpy Python scripts or blender-mcp).", body: "Use Blender Python (bpy) scripts or blender-mcp to procedurally model, apply PBR materials, and export optimized .glb/.gltf 3D assets into app/public/models/." },
   { id: "reelfactory", source: "built-in", name: "reelfactory", description: "Create unlimited programmatic animated reels and videos in code (Remotion / HTML5 Canvas / GSAP) that play smoothly like a video with timeline scrubbing and MP4/WebM export.", body: "Build deterministic frame-by-frame animated reels (9:16 vertical Shorts/Reels/TikTok or 16:9 widescreen) in code. Always provide an interactive preview player in app/index.html (or built Remotion/Vite app) with Play/Pause, timeline scrubber, frame/time counter, aspect ratio switcher, kinetic captions, smooth transitions, and WebM/MP4 export via MediaRecorder or Remotion render." },
   { id: "find-skills", source: "built-in", name: "find-skills", description: "Discover, search, and install open agent skills on demand from GitHub and skills.sh (vercel-labs/skills).", body: "When the user asks to find or add a capability/skill, search the skills.sh / GitHub ecosystem using `npx skills find <query>` and install with `npx skills add <owner/repo>` or ieGravity's Settings -> Plugins (+ Install Skill)." },
+  { id: "ui-ux-pro-max", source: "https://github.com/nextlevelbuilder/ui-ux-pro-max-skill", name: "ui-ux-pro-max", description: "UI/UX Pro Max design intelligence: curated styles, color palettes, font pairings, WCAG contrast, and responsive component rules.", body: "Apply curated UI styles, harmonious color palettes, expressive font pairings, WCAG AA+ contrast, and responsive layout grids." },
+  { id: "impeccable", source: "https://github.com/pbakaus/impeccable", name: "impeccable", description: "Impeccable design skill: eliminates AI slop, enforces strong visual hierarchy, editorial spacing, and polished UI craft.", body: "Audit and polish UI against AI slop: avoid generic purple gradients, repetitive card grids, and cramped spacing." },
+  { id: "react-bits", source: "https://github.com/DavidHDev/react-bits", name: "react-bits", description: "React Bits animated interactive React/Next.js components: micro-interactions, text animations, shaders, and cards.", body: "Build rich animated React/Next.js components with smooth micro-interactions, kinetic text, and interactive cards." },
+  { id: "design-extract", source: "https://github.com/Manavarya09/design-extract", name: "design-extract", description: "Designlang / design-extract: extract W3C design tokens, Tailwind configs, typography, and CSS variables from live URLs.", body: "Extract and apply structured design tokens (colors, typography, spacing, Tailwind theme) from target websites." },
+  { id: "websites-to-worlds-skills", source: "https://github.com/hichipli/websites-to-worlds-skills", name: "websites-to-worlds-skills", description: "3D World Building skill: build interactive Three.js / WebGL 3D scenes, lighting, camera controls, and spatial worlds.", body: "Build interactive Three.js / WebGL 3D worlds with procedural geometry, lighting, materials, and smooth camera controls." },
 ];
 
 let builtinSkillsSeeded = false;
@@ -613,7 +625,16 @@ function resolveRepoUrl(input) {
 }
 
 async function installSkillsFromSource(sourceInput) {
+  const key = String(sourceInput || "").trim().toLowerCase();
+  const builtin = BUILTIN_SKILLS.find((s) => s.id.toLowerCase() === key);
   const repoUrl = resolveRepoUrl(sourceInput);
+  if (!repoUrl && builtin) {
+    ensureSkillsDir();
+    const st = readSkillsState();
+    st[builtin.id] = { ...(st[builtin.id] || {}), enabled: true, source: builtin.source || "built-in" };
+    writeSkillsState(st);
+    return { repoUrl: builtin.source || "built-in", installed: [builtin.id] };
+  }
   if (!repoUrl) throw new Error(`Unrecognized skill or repository: "${sourceInput}". Use "ecc", "hyperframes", or "owner/repo".`);
 
   ensureSkillsDir();

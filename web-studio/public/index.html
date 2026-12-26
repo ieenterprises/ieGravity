@@ -1126,11 +1126,21 @@
               <input id="skill-source-input" type="text" placeholder="ecc, hyperframes, or owner/repo (e.g. affaan-m/everything-claude-code)" class="flex-1" />
               <button id="skill-install-btn" class="btn-dark small">+ Install Skill</button>
             </div>
-            <div class="inline-actions mb-12" style="flex-wrap:wrap;">
+            <div class="inline-actions mb-12" style="flex-wrap:wrap;gap:6px;">
               <button type="button" class="idea-chip" data-quick-skill="ecc">+ Install ECC</button>
               <button type="button" class="idea-chip" data-quick-skill="hyperframes">+ Install HyperFrames</button>
               <button type="button" class="idea-chip" data-quick-skill="graphify">+ Install Graphify</button>
               <button type="button" class="idea-chip" data-quick-skill="spannercg">+ Install SpannerCG</button>
+              <button type="button" class="idea-chip" data-quick-skill="ui-ux-pro-max">+ Install UI/UX Pro Max</button>
+              <button type="button" class="idea-chip" data-quick-skill="impeccable">+ Install Impeccable</button>
+              <button type="button" class="idea-chip" data-quick-skill="react-bits">+ Install React Bits</button>
+              <button type="button" class="idea-chip" data-quick-skill="design-extract">+ Install Designlang</button>
+              <button type="button" class="idea-chip" data-quick-skill="websites-to-worlds-skills">+ Install 3D World Building</button>
+              <button type="button" class="idea-chip" data-quick-skill="reelfactory">+ Install ReelFactory</button>
+              <button type="button" class="idea-chip" data-quick-skill="find-skills">+ Install Find-Skills</button>
+              <button type="button" class="idea-chip" data-quick-skill="comfyui-flux-image-gen">+ Install ComfyUI / FLUX</button>
+              <button type="button" class="idea-chip" data-quick-skill="local-3d-mesh-gen">+ Install 3D Mesh (TRELLIS/Hunyuan3D)</button>
+              <button type="button" class="idea-chip" data-quick-skill="blender-3d-mcp">+ Install Blender Skills</button>
             </div>
             <div id="skill-install-card" class="inspector-card mb-12 hidden">
               <div class="inline-actions" style="justify-content:space-between;">
@@ -1157,6 +1167,8 @@
               <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="trellis-3d-mcp" data-mcp-cmd="uvx" data-mcp-args="trellis-mcp" title="microsoft/TRELLIS &amp; Hunyuan3D-2 (3D Meshes)">+ TRELLIS / Hunyuan3D</button>
               <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="triposr-3d-mcp" data-mcp-cmd="uvx" data-mcp-args="3d-agent-mcp" title="VAST-AI-Research/TripoSR (Fast 3D Meshes)">+ TripoSR (3D)</button>
               <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="blender-mcp" data-mcp-cmd="uvx" data-mcp-args="blender-mcp" title="Blender MCP (Local 3D Modeling)">+ Blender MCP</button>
+              <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="react-bits-mcp" data-mcp-cmd="npx" data-mcp-args="-y @react-bits/mcp" title="React Bits MCP (Animated React Components)">+ React Bits MCP</button>
+              <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="designlang-mcp" data-mcp-cmd="npx" data-mcp-args="-y design-extract mcp" title="Designlang / design-extract MCP (Design Tokens)">+ Designlang MCP</button>
             </div>
             <div id="plugins-list-box" class="mb-14 setting-desc">No plugins yet.</div>
             <div class="setting-label mb-8">Add an MCP plugin</div>
