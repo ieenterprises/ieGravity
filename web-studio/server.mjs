@@ -436,6 +436,8 @@ const BUILTIN_SKILLS = [
   { id: "comfyui-flux-image-gen", source: "built-in", name: "comfyui-flux-image-gen", description: "Generate photorealistic 2D images and textures locally using ComfyUI + FLUX (Comfy-Org/comfy-mcp) instead of paid cloud APIs.", body: "When local ComfyUI (http://127.0.0.1:8188) or comfy-mcp is available, generate photorealistic 2D images with FLUX.1-schnell/dev and save outputs into app/public/images/ or app/assets/ with relative src paths." },
   { id: "local-3d-mesh-gen", source: "built-in", name: "local-3d-mesh-gen", description: "Generate organic 3D .glb/.gltf meshes locally using Hunyuan3D-2, TRELLIS, or TripoSR (trellis_mcp / 3d-agent-mcp).", body: "Use local open-source 3D mesh pipelines (Tencent/Hunyuan3D-2, microsoft/TRELLIS, or VAST-AI-Research/TripoSR) via MCP or CLI to generate textured .glb meshes and load them with Three.js GLTFLoader, Stride, O3DE, or Godot." },
   { id: "blender-3d-mcp", source: "built-in", name: "blender-3d-mcp", description: "Create, texture, and export 3D models and scenes using local Blender (bpy Python scripts or blender-mcp).", body: "Use Blender Python (bpy) scripts or blender-mcp to procedurally model, apply PBR materials, and export optimized .glb/.gltf 3D assets into app/public/models/." },
+  { id: "reelfactory", source: "built-in", name: "reelfactory", description: "Create unlimited programmatic animated reels and videos in code (Remotion / HTML5 Canvas / GSAP) that play smoothly like a video with timeline scrubbing and MP4/WebM export.", body: "Build deterministic frame-by-frame animated reels (9:16 vertical Shorts/Reels/TikTok or 16:9 widescreen) in code. Always provide an interactive preview player in app/index.html (or built Remotion/Vite app) with Play/Pause, timeline scrubber, frame/time counter, aspect ratio switcher, kinetic captions, smooth transitions, and WebM/MP4 export via MediaRecorder or Remotion render." },
+  { id: "find-skills", source: "built-in", name: "find-skills", description: "Discover, search, and install open agent skills on demand from GitHub and skills.sh (vercel-labs/skills).", body: "When the user asks to find or add a capability/skill, search the skills.sh / GitHub ecosystem using `npx skills find <query>` and install with `npx skills add <owner/repo>` or ieGravity's Settings -> Plugins (+ Install Skill)." },
 ];
 
 let builtinSkillsSeeded = false;
@@ -2034,6 +2036,10 @@ const FRAMEWORK_SPECS = {
     cliStack: "Bevy",
     hint: "\n[Framework Blueprint: Rust + Bevy Engine]\nMANDATORY: Build a Rust Bevy project in app/ with app/Cargo.toml (bevy) and app/src/main.rs.",
   },
+  "ReelFactory / Remotion": {
+    cliStack: "Builder's choice",
+    hint: "\n[Framework Blueprint: ReelFactory / Remotion (Programmatic Animated Video & Reels)]\nMANDATORY: Build a playable programmatic video/reel project in app/ (either a Remotion composition or a self-contained HTML5 Canvas + GSAP/Web Animations deterministic frame-by-frame player in app/index.html so it previews immediately!).\nRequirements:\n- Deterministic frame/fps timeline (`frame`, `fps = 30` or `60`), smooth multi-scene transitions, kinetic typography/captions, and motion graphics.\n- Interactive video player UI: Play/Pause, Restart, timeline scrubber bar, timecode (`00:00 / 00:30`), 9:16 Reel / 16:9 Widescreen toggle, and a Download/Export Video button (`MediaRecorder` WebM capture or Remotion CLI render command).",
+  },
 };
 
 function resolveFrameworkBuild(buildWith, requestText) {
@@ -2048,6 +2054,9 @@ function resolveFrameworkBuild(buildWith, requestText) {
     };
   }
   const reqLow = String(requestText || "").toLowerCase();
+  if (/\b(video|reel|reels|tiktok|youtube\s*shorts|promo\s*video|animated\s*ad|remotion|reelfactory)\b/i.test(reqLow)) {
+    return { effectiveBuildWith: FRAMEWORK_SPECS["ReelFactory / Remotion"].cliStack, frameworkHint: FRAMEWORK_SPECS["ReelFactory / Remotion"].hint };
+  }
   if (/\b(website|landing\s*page|web\s*app|webpage|html|css|portfolio|store|shop|blog|dashboard|site)\b/i.test(reqLow) && !/\b(godot|stride|o3de|bevy)\b/i.test(reqLow)) {
     return { effectiveBuildWith: "Plain HTML and CSS", frameworkHint: FRAMEWORK_SPECS["Plain HTML and CSS"].hint };
   }

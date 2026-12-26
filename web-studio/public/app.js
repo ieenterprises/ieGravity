@@ -453,6 +453,17 @@ function setRecreateKind(kind) {
   $("#make-file-box").classList.toggle("hidden", !isFileKind);
   if (kind === "app") $("#make-file-label").textContent = "Attach app file from your PC:";
   if (kind === "game") $("#make-file-label").textContent = "Attach game file from your PC:";
+  const promptEl = $("#make-prompt");
+  if (promptEl) {
+    if (kind === "video") {
+      promptEl.placeholder = "For example: a 30s 9:16 animated promo reel for my shoe store with kinetic captions";
+      setSelectedFramework("ReelFactory / Remotion");
+    } else if (kind === "automation") {
+      promptEl.placeholder = "For example: check my website every morning at 8am and log a summary";
+    } else {
+      promptEl.placeholder = "For example: a website for my bakery";
+    }
+  }
 }
 
 $$("#recreate-grid .choice-card").forEach((card) => {
@@ -518,6 +529,7 @@ const FRAMEWORK_SVG = {
   godot: '<svg viewBox="0 0 24 24" fill="#478CBF" aria-hidden="true"><path d="M9.5598.683c-1.096.244-2.1812.5831-3.1983 1.0951.023.8981.081 1.7582.199 2.6323-.395.253-.81.47-1.178.766-.375.288-.7581.564-1.0971.9011-.6781-.448-1.3962-.869-2.1352-1.2411C1.3532 5.6934.608 6.6186 0 7.6546c.458.7411.936 1.4352 1.4521 2.0942h.014v6.3565c.012 0 .023 0 .035.003l3.8963.376c.204.02.364.184.378.3891l.12 1.7201 3.3994.242.234-1.587c.03-.206.207-.358.415-.358h4.1114c.208 0 .385.152.415.358l.234 1.587 3.3993-.242.12-1.72a.4196.4196 0 01.378-.3891l3.8954-.376c.012 0 .023-.003.035-.003v-.5071h.002V9.7498h.014c.516-.659.994-1.3531 1.4521-2.0942-.608-1.036-1.3541-1.9611-2.1512-2.8192-.739.372-1.4571.793-2.1352 1.2411-.339-.337-.721-.613-1.096-.901-.369-.296-.7841-.5131-1.1781-.7661.117-.8741.175-1.7342.199-2.6323-1.0171-.512-2.1012-.851-3.1983-1.095-.438.736-.838 1.533-1.1871 2.3121-.414-.069-.829-.094-1.2461-.099h-.016c-.417.005-.832.03-1.2461.099-.349-.779-.749-1.576-1.1881-2.3121l.001-.001z"/></svg>',
   stride: '<svg viewBox="0 0 24 24" fill="#E11D48" aria-hidden="true"><path d="M12 2L3 7v10l9 5 9-5V7l-9-5zm0 2.3L18.5 8 12 11.7 5.5 8 12 4.3zM5 9.6l6 3.4v6.7l-6-3.4V9.6zm8 10.1V13l6-3.4v6.7l-6 3.4z"/></svg>',
   o3de: '<svg viewBox="0 0 24 24" fill="#0EA5E9" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 4a6 6 0 1 1-6 6 6 6 0 0 1 6-6zm0 2.5A3.5 3.5 0 1 0 15.5 12 3.5 3.5 0 0 0 12 8.5z"/></svg>',
+  reelfactory: '<svg viewBox="0 0 24 24" fill="#0B84F3" aria-hidden="true"><path d="M4 3h16a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm6 5.5v7l6-3.5-6-3.5z"/></svg>',
 };
 
 const FRAMEWORK_OPTIONS = [
@@ -541,6 +553,7 @@ const FRAMEWORK_OPTIONS = [
   { group: "Mobile & Desktop", value: "Rust (egui)", label: "Rust (egui Desktop)", icon: "rust" },
   { group: "Mobile & Desktop", value: "Tauri", label: "Tauri (Rust + Web)", icon: "tauri" },
   { group: "Mobile & Desktop", value: "Electron", label: "Electron (Desktop)", icon: "electron" },
+  { group: "Video & Reels", value: "ReelFactory / Remotion", label: "ReelFactory / Remotion (Animated Reels & Video)", icon: "reelfactory" },
   { group: "Games & 3D", value: "Phaser", label: "Phaser (2D Web Game)", icon: "phaser" },
   { group: "Games & 3D", value: "Three.js", label: "Three.js (3D Web)", icon: "threejs" },
   { group: "Games & 3D", value: "Godot", label: "Godot", icon: "godot" },
@@ -576,6 +589,7 @@ const FRAMEWORK_DESCRIPTIONS = {
   Stride: "Stride Engine (C#): app/*.csproj, Assets/, and C# Scene/Script classes.",
   O3DE: "O3DE (Open 3D Engine): app/project.json, CMakeLists.txt, and Gem/ scenes.",
   "Rust (Bevy)": "Rust + Bevy Engine: app/Cargo.toml, app/src/main.rs.",
+  "ReelFactory / Remotion": "ReelFactory / Remotion: programmatic 9:16 & 16:9 animated reels in code with timeline player & video export.",
 };
 
 function renderFrameworkMenu() {
@@ -742,7 +756,13 @@ async function startMakeProject() {
       if (idata.conversational) return openHomeChat(reqText);
     } catch {}
   }
-  openActiveProject(reqText.slice(0, 28), target, reqText);
+  let effectiveReq = reqText;
+  if (state.recreateKind === "video" && !/\b(video|reel|remotion|animation)\b/i.test(reqText)) {
+    effectiveReq = `[Create an animated video / reel] ${reqText}`;
+  } else if (state.recreateKind === "automation" && !/\b(automat|cron|schedule|workflow|script)\b/i.test(reqText)) {
+    effectiveReq = `[Create a scheduled automation / workflow] ${reqText}`;
+  }
+  openActiveProject(reqText.slice(0, 28), target, effectiveReq);
 }
 
 function startWorkProject() {
