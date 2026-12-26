@@ -697,6 +697,60 @@ function openPreviewUrlInBrowser(url) {
   return true;
 }
 
+async function executeChatUiAction(idata) {
+  if (!idata || !idata.action) return null;
+  const act = idata.action;
+  if (act === "open_terminal") {
+    if (typeof openAgTerminalTab === "function") await openAgTerminalTab();
+    return "Opened Terminal in Workspace.";
+  }
+  if (act === "open_workspace") {
+    $("#ws-toggle-btn")?.click();
+    return "Opened Workspace.";
+  }
+  if (act === "open_review") {
+    $("#proj-review-btn")?.click();
+    return "Opened Review diff.";
+  }
+  if (act === "open_workbench") {
+    openWorkbench();
+    return "Opened Workbench.";
+  }
+  if (act === "open_settings") {
+    openSettings(idata.tab || "general");
+    return `Opened Settings (${idata.tab || "general"}).`;
+  }
+  if (act === "open_folder") {
+    $("#proj-open-folder-btn")?.click();
+    return "Opened project folder.";
+  }
+  if (act === "open_preview") {
+    $("#proj-open-result-btn")?.click();
+    return "Opened project preview.";
+  }
+  if (act === "open_file" && idata.filePath) {
+    if (typeof openAgFileDirect === "function") openAgFileDirect(idata.filePath);
+    return `Opened ${idata.filePath}.`;
+  }
+  if (act === "undo_last") {
+    const undoBtns = $$("#proj-feed .ag-undo-btn");
+    if (undoBtns.length > 0) {
+      undoBtns[undoBtns.length - 1].click();
+      return "Triggered undo to last snapshot.";
+    }
+    return "No snapshot available to undo.";
+  }
+  if (act === "open_task" && idata.taskId) {
+    if (typeof openAgTaskTab === "function") openAgTaskTab(idata.taskId);
+    return null;
+  }
+  if (act === "reload_projects") {
+    loadProjects();
+    return null;
+  }
+  return null;
+}
+
 async function persistChatToServer(projPath, sessionKind, target, html, textFeed) {
   if (!projPath) return;
   try {
@@ -806,6 +860,7 @@ async function openHomeChat(reqText, ctx = {}) {
           const txt = data.text || data.content || data.message || "";
           if (txt) { acc += (acc ? "\n" : "") + txt; renderBuildLogInto(a, acc); }
         }
+        if (data.uiAction) executeChatUiAction(data.uiAction);
       } else if (ev === "note") {
         if (data.text && !data.text.includes("tokens in") && !data.text.startsWith("Matched skills:")) {
           acc += (acc ? "\n" : "") + data.text;
@@ -844,6 +899,10 @@ async function startMakeProject() {
   }
   if (makeMode === "auto") {
     const idata = await classifyUserPrompt(reqText, target !== "-" ? target : "");
+    if (idata.intent === "ui_action") {
+      await executeChatUiAction(idata);
+      return;
+    }
     if (idata.intent === "preview_url" && idata.url) {
       openPreviewUrlInBrowser(idata.url);
       return;
@@ -873,6 +932,10 @@ async function startWorkProject() {
   }
   if (workMode === "auto") {
     const idata = await classifyUserPrompt(reqText, state.workFolder || "");
+    if (idata.intent === "ui_action") {
+      await executeChatUiAction(idata);
+      return;
+    }
     if (idata.intent === "preview_url" && idata.url) {
       openPreviewUrlInBrowser(idata.url);
       return;
@@ -1440,6 +1503,15 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
   let isConversational = false;
   if (actionMode === "auto") {
     const idata = await classifyUserPrompt(q, state.activeProjectPath || "");
+    if (idata.intent === "ui_action") {
+      const msg = await executeChatUiAction(idata);
+      const a = document.createElement("div");
+      a.className = "proj-card-msg";
+      a.textContent = msg || "Done.";
+      feed.appendChild(a);
+      feed.scrollTop = feed.scrollHeight;
+      return;
+    }
     if (idata.intent === "preview_url" && idata.url) {
       openPreviewUrlInBrowser(idata.url);
       const a = document.createElement("div");
@@ -2356,6 +2428,16 @@ $("#wb-agent-form").addEventListener("submit", async (e) => {
   }
 
   const idata = await classifyUserPrompt(q, wbState.activeTarget || "");
+  if (idata.intent === "ui_action") {
+    const msg = await executeChatUiAction(idata);
+    const a = document.createElement("div");
+    a.className = "proj-card-msg";
+    a.textContent = msg || "Done.";
+    feed.appendChild(a);
+    feed.scrollTop = feed.scrollHeight;
+    if (wbState.activeChatPath) persistChatToServer(wbState.activeChatPath, "workbench", wbState.activeTarget || null, feed.innerHTML, feed.innerText);
+    return;
+  }
   if (idata.intent === "preview_url" && idata.url) {
     openPreviewUrlInBrowser(idata.url);
     const a = document.createElement("div");
@@ -2395,6 +2477,7 @@ $("#wb-agent-form").addEventListener("submit", async (e) => {
           const txt = data.text || data.content || data.message || "";
           if (txt) { acc += (acc ? "\n" : "") + txt; renderBuildLogInto(a, acc); }
         }
+        if (data.uiAction) executeChatUiAction(data.uiAction);
       } else if (ev === "note") {
         if (data.text && !data.text.includes("tokens in") && !data.text.startsWith("Matched skills:")) {
           acc += (acc ? "\n" : "") + data.text;

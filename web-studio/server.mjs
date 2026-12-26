@@ -840,8 +840,120 @@ function parseInstallIntent(text) {
 }
 
 function parseGitPushIntent(text) {
-  const m = String(text || "").trim().match(/push(?:\s+this|\s+project|\s+code)?\s+to\s+(?:this\s+github\s+repo\s+|github\s+|repo\s+)?["']?(https:\/\/github\.com\/[^\s"']+)["']?/i);
+  const m = String(text || "").trim().match(/(?:commit\s+(?:and\s+)?push|push)(?:\s+this|\s+project|\s+code|\s+all|\s+updates)?\s+to\s+(?:this\s+github\s+repo\s+|github\s+|repo\s+)?["']?(https:\/\/github\.com\/[^\s"']+)["']?/i);
   return m ? m[1].trim() : null;
+}
+
+function parseGitCloneIntent(text) {
+  const m = String(text || "").trim().match(/^(?:git\s+)?clone\s+["']?(https:\/\/github\.com\/[^\s"']+)["']?/i);
+  return m ? m[1].trim() : null;
+}
+
+function parseGitInfoIntent(text) {
+  const clean = String(text || "").trim().toLowerCase();
+  if (/^(?:show\s+)?git\s+status\b/.test(clean)) return "status";
+  if (/^(?:show\s+)?git\s+diff\b/.test(clean)) return "diff";
+  if (/^(?:show\s+)?(?:git\s+log|recent\s+commits)\b/.test(clean)) return "log";
+  return null;
+}
+
+function parseTaskControlIntent(text) {
+  const clean = String(text || "").trim();
+  if (/^(?:list|show)\s+(?:running\s+)?(?:background\s+)?tasks?\b/i.test(clean)) return { action: "list" };
+  const stopM = clean.match(/^(?:stop|kill|cancel)\s+task\s+([a-zA-Z0-9_-]+)/i);
+  if (stopM) return { action: "kill", id: stopM[1] };
+  return null;
+}
+
+function parseShellCommandIntent(text) {
+  const raw = String(text || "").trim();
+  const m = raw.match(/^(?:run\s+(?:in\s+terminal|command|cmd|shell)|execute(?:\s+command)?|terminal)\s*[:\-]?\s+(.+)$/i);
+  if (m) {
+    let cmd = m[1].trim();
+    const bg = /\s+in\s+(?:the\s+)?background\s*$/i.test(cmd);
+    if (bg) cmd = cmd.replace(/\s+in\s+(?:the\s+)?background\s*$/i, "").trim();
+    return { command: cmd, background: bg };
+  }
+  const runM = raw.match(/^run\s+((?:npm|npx|node|python|python3|pip|cargo|git|dir|ls|pwd|echo|pytest|uv|uvx)\b.+)$/i);
+  if (runM) {
+    let cmd = runM[1].trim();
+    const bg = /\s+in\s+(?:the\s+)?background\s*$/i.test(cmd);
+    if (bg) cmd = cmd.replace(/\s+in\s+(?:the\s+)?background\s*$/i, "").trim();
+    return { command: cmd, background: bg };
+  }
+  if (/^start\s+(?:dev\s+)?server(?:\s+in\s+background)?$/i.test(raw)) {
+    return { command: "npm run dev", background: true };
+  }
+  return null;
+}
+
+function parseWebSearchIntent(text) {
+  const m = String(text || "").trim().match(/^(?:search\s+(?:the\s+)?web(?:\s+for)?|web\s+search(?:\s+for)?|google|look\s+up)\s*[:\-]?\s+(.+)$/i);
+  return m ? m[1].trim() : null;
+}
+
+function parseFetchUrlIntent(text) {
+  const raw = String(text || "").trim();
+  const urlM = raw.match(/https?:\/\/[^\s"'<>]+/i);
+  if (!urlM) return null;
+  const clean = raw.toLowerCase();
+  if (/\b(build|create|make|clone|recreate|copy|push)\b/i.test(clean)) return null;
+  if (/^(?:fetch|read|inspect|summarize|check|scrape|get|what\s+is\s+on|search\s+(?:this\s+)?(?:website|page|site|url))\b/i.test(clean)) {
+    return urlM[0];
+  }
+  return null;
+}
+
+const MCP_PRESET_MAP = {
+  sculta: { id: "sculta_mcp", command: "npx", args: "-y --package=sculta-3d sculta-mcp" },
+  blender: { id: "blender_mcp", command: "uvx", args: "blender-mcp" },
+  trellis: { id: "trellis_3d_mcp", command: "uvx", args: "trellis-mcp" },
+  hunyuan: { id: "trellis_3d_mcp", command: "uvx", args: "trellis-mcp" },
+  triposr: { id: "triposr_3d_mcp", command: "uvx", args: "3d-agent-mcp" },
+  "react bits": { id: "react_bits_mcp", command: "npx", args: "-y @react-bits/mcp" },
+  reactbits: { id: "react_bits_mcp", command: "npx", args: "-y @react-bits/mcp" },
+  designlang: { id: "designlang_mcp", command: "npx", args: "-y design-extract mcp" },
+};
+
+function parseMcpInstallIntent(text) {
+  const m = String(text || "").trim().match(/^(?:install|add)\s+(?:mcp|plugin)\s+(.+)$/i);
+  if (!m) return null;
+  const q = m[1].trim().toLowerCase();
+  for (const [k, spec] of Object.entries(MCP_PRESET_MAP)) {
+    if (q.includes(k)) return spec;
+  }
+  return null;
+}
+
+function parseImageGenIntent(text) {
+  const m = String(text || "").trim().match(/^(?:generate|create|make|draw)\s+(?:an?\s+)?(?:2d\s+)?(?:image|picture|photo|illustration)(?:\s+of)?\s*[:\-]?\s+(.+)$/i);
+  return m ? m[1].trim() : null;
+}
+
+function parseFileActionIntent(text) {
+  const raw = String(text || "").trim();
+  if (/^(?:list|show)\s+(?:project\s+)?files\b/i.test(raw)) return { action: "list" };
+  const gm = raw.match(/^(?:search|grep|find)\s+(?:for\s+)?["']?([^"'\n]+?)["']?\s+in\s+(?:the\s+)?files\b/i);
+  if (gm) return { action: "grep", query: gm[1].trim() };
+  return null;
+}
+
+function parseUiActionIntent(text) {
+  const raw = String(text || "").trim();
+  const clean = raw.toLowerCase();
+  if (/^open\s+(?:the\s+)?terminal\b/.test(clean)) return { action: "open_terminal" };
+  if (/^open\s+(?:the\s+)?workspace\b/.test(clean)) return { action: "open_workspace" };
+  if (/^(?:open\s+(?:the\s+)?review|show\s+(?:the\s+)?diff)\b/.test(clean)) return { action: "open_review" };
+  if (/^open\s+(?:the\s+)?workbench\b/.test(clean)) return { action: "open_workbench" };
+  if (/^open\s+(?:the\s+)?(?:project\s+)?folder\b/.test(clean)) return { action: "open_folder" };
+  if (/^(?:open\s+preview|preview\s+(?:this\s+)?app)\b/.test(clean)) return { action: "open_preview" };
+  if (/^open\s+(?:the\s+)?plugins?\b/.test(clean)) return { action: "open_settings", tab: "plugins" };
+  if (/^open\s+(?:the\s+)?ai\s+settings\b/.test(clean)) return { action: "open_settings", tab: "ai" };
+  if (/^open\s+(?:the\s+)?settings\b/.test(clean)) return { action: "open_settings", tab: "general" };
+  if (/^(?:undo\s+(?:the\s+)?last\s+change|revert\s+to\s+previous\s+snapshot)\b/.test(clean)) return { action: "undo_last" };
+  const fm = raw.match(/^open\s+file\s+([^\s]+)$/i);
+  if (fm) return { action: "open_file", filePath: fm[1].trim() };
+  return null;
 }
 
 async function runGitPushToRepo(projectDir, repoUrl, logFn) {
@@ -1689,8 +1801,17 @@ async function handleApi(req, res, url) {
     const body = await readJson(req);
     const text = String(body.text || "");
     const target = String(body.target || "");
-    if (parseGitPushIntent(text) || parseInstallIntent(text) || parseToolInstallIntent(text) || parseRunToolIntent(text)) {
-      return sendJson(res, 200, { ok: true, intent: "build", conversational: false, url: null });
+    const uiAct = parseUiActionIntent(text);
+    if (uiAct) {
+      return sendJson(res, 200, { ok: true, intent: "ui_action", ...uiAct, conversational: true, url: null });
+    }
+    if (
+      parseGitPushIntent(text) || parseGitCloneIntent(text) || parseGitInfoIntent(text) ||
+      parseTaskControlIntent(text) || parseShellCommandIntent(text) || parseWebSearchIntent(text) ||
+      parseFetchUrlIntent(text) || parseMcpInstallIntent(text) || parseImageGenIntent(text) ||
+      parseFileActionIntent(text) || parseInstallIntent(text) || parseToolInstallIntent(text) || parseRunToolIntent(text)
+    ) {
+      return sendJson(res, 200, { ok: true, intent: "chat", conversational: true, url: null });
     }
     const resIntent = classifyPromptIntent(text, target);
     return sendJson(res, 200, { ok: true, intent: resIntent.intent, url: resIntent.url, conversational: resIntent.conversational });
@@ -2014,6 +2135,276 @@ async function handleApi(req, res, url) {
       return;
     }
 
+    const cloneUrl = parseGitCloneIntent(question);
+    if (cloneUrl) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      const repoName = cloneUrl.replace(/\.git$/i, "").split("/").pop() || `repo-${Date.now()}`;
+      const destDir = path.join(DEFAULT_PROJECTS_DIR, repoName);
+      send("event", { type: "message", text: `Cloning ${cloneUrl} into ${destDir}…\n` });
+      const code = await new Promise((resolve) => {
+        const c = spawn("git", ["clone", cloneUrl, destDir], { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+        c.stdout.on("data", (d) => send("event", { type: "message", text: d.toString("utf8") }));
+        c.stderr.on("data", (d) => send("event", { type: "message", text: d.toString("utf8") }));
+        c.on("close", resolve);
+      });
+      if (code === 0) {
+        fs.writeFileSync(path.join(destDir, "craft.json"), JSON.stringify({ name: repoName, target: cloneUrl, status: "Ready", updatedAt: Date.now() }, null, 2));
+        send("event", { type: "message", text: `\n✓ Cloned into ${destDir}`, uiAction: { action: "reload_projects" } });
+      } else {
+        send("event", { type: "message", text: `\n✕ Clone failed (exit ${code}).` });
+      }
+      send("done", { code, jobId });
+      res.end();
+      return;
+    }
+
+    const gitInfo = parseGitInfoIntent(question);
+    if (gitInfo) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      const cwd = project && fs.existsSync(project) ? project : DEFAULT_PROJECTS_DIR;
+      const gitArgs = gitInfo === "status" ? ["status", "-s"] : gitInfo === "diff" ? ["diff", "--stat"] : ["log", "-n", "10", "--oneline"];
+      let outText = "";
+      const code = await new Promise((resolve) => {
+        const c = spawn("git", gitArgs, { cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+        c.stdout.on("data", (d) => (outText += d.toString("utf8")));
+        c.stderr.on("data", (d) => (outText += d.toString("utf8")));
+        c.on("close", resolve);
+      });
+      send("event", { type: "message", text: `**git ${gitArgs.join(" ")}** (${cwd}):\n\`\`\`\n${outText.trim() || "(clean / no output)"}\n\`\`\`` });
+      send("done", { code, jobId });
+      res.end();
+      return;
+    }
+
+    const taskCtrl = parseTaskControlIntent(question);
+    if (taskCtrl) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      if (taskCtrl.action === "list") {
+        const list = Array.from(bgTasks.values()).map(serializeBgTask).reverse();
+        const summary = list.length
+          ? list.map((t) => `• \`${t.id}\` [${t.status}] ${t.title} (${t.command})`).join("\n")
+          : "No background tasks running.";
+        send("event", { type: "message", text: `**Background Tasks:**\n${summary}` });
+      } else if (taskCtrl.action === "kill") {
+        const t = bgTasks.get(taskCtrl.id);
+        if (t) {
+          try { t.child.kill(); } catch {}
+          t.status = "killed";
+          send("event", { type: "message", text: `✓ Stopped task \`${taskCtrl.id}\`.` });
+        } else {
+          send("event", { type: "message", text: `Task \`${taskCtrl.id}\` not found.` });
+        }
+      }
+      send("done", { code: 0, jobId });
+      res.end();
+      return;
+    }
+
+    const shellSpec = parseShellCommandIntent(question);
+    if (shellSpec) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      const cwd = project && fs.existsSync(project) ? project : DEFAULT_PROJECTS_DIR;
+      const task = createBgTask({
+        title: shellSpec.command.slice(0, 48),
+        kind: "task",
+        command: shellSpec.command,
+        cwd,
+        isInteractive: false,
+      });
+      send("event", { type: "message", text: `Running \`${shellSpec.command}\` in \`${cwd}\` (Task ID: \`${task.id}\`)…\n\n`, uiAction: { action: "open_task", taskId: task.id } });
+      if (shellSpec.background) {
+        send("event", { type: "message", text: `✓ Started in background. Open **Workspace → Tasks/Terminal** to watch or stop it.` });
+        send("done", { code: 0, jobId });
+        res.end();
+        return;
+      }
+      let outBuf = "";
+      const donePromise = new Promise((resolve) => {
+        if (task.status !== "running") return resolve(task.exitCode ?? 0);
+        const listener = (ev, data) => {
+          if (ev === "data" && data?.text) {
+            outBuf += data.text;
+            send("event", { type: "message", text: data.text });
+          } else if (ev === "exit") {
+            task.subscribers.delete(listener);
+            resolve(data?.exitCode ?? 0);
+          }
+        };
+        task.subscribers.add(listener);
+        setTimeout(() => { task.subscribers.delete(listener); resolve(0); }, 25000);
+      });
+      const exitCode = await donePromise;
+      send("event", { type: "message", text: `\n\n_Finished (exit ${exitCode}). Tracked in Workspace → Background Tasks._` });
+      send("done", { code: exitCode, jobId });
+      res.end();
+      return;
+    }
+
+    const mcpSpec = parseMcpInstallIntent(question);
+    if (mcpSpec) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      send("event", { type: "message", text: `Installing MCP plugin \`${mcpSpec.id}\` (${mcpSpec.command} ${mcpSpec.args})…\n` });
+      const out = await runCli(["plugins-add", "--id", mcpSpec.id, "--command", mcpSpec.command, `--args=${mcpSpec.args}`, "--json"]);
+      send("event", { type: "message", text: out.code === 0 ? `✓ Added MCP plugin \`${mcpSpec.id}\`!` : `✕ Failed to add \`${mcpSpec.id}\`: ${out.stderr || out.stdout}` });
+      send("done", { code: out.code, jobId });
+      res.end();
+      return;
+    }
+
+    const imgPrompt = parseImageGenIntent(question);
+    if (imgPrompt) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      const cfg = readImageApiConfig();
+      const apiKey = cfg.apiKey || process.env.IECLOUDBASE_API_KEY || process.env.DEEPINFRA_API_KEY || "";
+      if (!apiKey) {
+        send("event", { type: "message", text: "No ieCloudbase FLUX API key configured yet. Open **Settings → AI** to save your key." });
+        send("done", { code: 1, jobId });
+        res.end();
+        return;
+      }
+      send("event", { type: "message", text: `Generating 2D FLUX image (${cfg.model}) for "${imgPrompt}"…\n` });
+      try {
+        const r = await fetch(`${cfg.apiUrl.replace(/\/+$/, "")}/images/generations`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({ model: cfg.model, prompt: imgPrompt, n: 1, size: "1024x1024", response_format: "b64_json" }),
+        });
+        const data = await r.json().catch(() => null);
+        const item = data?.data?.[0];
+        let buf = item?.b64_json ? Buffer.from(item.b64_json, "base64") : null;
+        if (!buf && item?.url) {
+          const ir = await fetch(item.url);
+          if (ir.ok) buf = Buffer.from(await ir.arrayBuffer());
+        }
+        if (!r.ok || !buf) {
+          send("event", { type: "message", text: `✕ Image generation failed: ${data?.error?.message || r.status}` });
+          send("done", { code: 1, jobId });
+        } else {
+          const outDir = project && fs.existsSync(project) ? path.join(project, "app", "public", "images") : path.join(UPLOAD_DIR, "generated-images");
+          fs.mkdirSync(outDir, { recursive: true });
+          const fname = `flux-${Date.now()}.png`;
+          const absPath = path.join(outDir, fname);
+          fs.writeFileSync(absPath, buf);
+          send("event", { type: "message", text: `✓ Generated image saved to \`${absPath}\`` });
+          send("done", { code: 0, jobId });
+        }
+      } catch (err) {
+        send("event", { type: "message", text: `✕ Image error: ${err.message}` });
+        send("done", { code: 1, jobId });
+      }
+      res.end();
+      return;
+    }
+
+    const fileAct = parseFileActionIntent(question);
+    if (fileAct) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      const rootDir = project && fs.existsSync(project) ? project : DEFAULT_PROJECTS_DIR;
+      if (fileAct.action === "list") {
+        const files = [];
+        const walk = (d, depth = 0) => {
+          if (depth > 3 || files.length > 120) return;
+          for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+            if (ent.name === "node_modules" || ent.name === ".git" || ent.name.startsWith(".iegravity")) continue;
+            const full = path.join(d, ent.name);
+            if (ent.isDirectory()) walk(full, depth + 1);
+            else files.push(path.relative(rootDir, full).replace(/\\/g, "/"));
+          }
+        };
+        try { walk(rootDir); } catch {}
+        send("event", { type: "message", text: `**Files in \`${rootDir}\`:**\n${files.map((f) => `• \`${f}\``).join("\n") || "(empty)"}` });
+      } else if (fileAct.action === "grep") {
+        const matches = [];
+        const qLow = fileAct.query.toLowerCase();
+        const walk = (d, depth = 0) => {
+          if (depth > 4 || matches.length > 40) return;
+          for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+            if (ent.name === "node_modules" || ent.name === ".git" || ent.name.startsWith(".iegravity")) continue;
+            const full = path.join(d, ent.name);
+            if (ent.isDirectory()) walk(full, depth + 1);
+            else {
+              try {
+                const txt = fs.readFileSync(full, "utf8");
+                if (txt.length < 200000 && txt.toLowerCase().includes(qLow)) {
+                  const lines = txt.split(/\r?\n/);
+                  lines.forEach((ln, idx) => {
+                    if (matches.length < 40 && ln.toLowerCase().includes(qLow)) {
+                      matches.push(`${path.relative(rootDir, full).replace(/\\/g, "/")}:${idx + 1}: ${ln.trim().slice(0, 120)}`);
+                    }
+                  });
+                }
+              } catch {}
+            }
+          }
+        };
+        try { walk(rootDir); } catch {}
+        send("event", { type: "message", text: `**Search results for \`${fileAct.query}\`:**\n\`\`\`\n${matches.join("\n") || "No matches found."}\n\`\`\`` });
+      }
+      send("done", { code: 0, jobId });
+      res.end();
+      return;
+    }
+
+    const webSearchQ = parseWebSearchIntent(question);
+    if (webSearchQ) {
+      const send = startSse(res);
+      const jobId = crypto.randomUUID();
+      send("started", { jobId });
+      send("event", { type: "message", text: `Searching the web for **"${webSearchQ}"**…\n\n` });
+      try {
+        const r = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(webSearchQ)}`, {
+          headers: { "User-Agent": "Mozilla/5.0 (compatible; ieGravity/1.0)" },
+        });
+        const html = await r.text();
+        const results = [];
+        const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
+        let m;
+        while ((m = re.exec(html)) && results.length < 6) {
+          const clean = (s) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+          results.push(`• **${clean(m[2])}**\n  ${clean(m[3])}\n  ${m[1]}`);
+        }
+        send("event", { type: "message", text: results.length ? results.join("\n\n") : "No web results found (try a more specific query)." });
+        send("done", { code: 0, jobId });
+      } catch (err) {
+        send("event", { type: "message", text: `✕ Web search failed: ${err.message}` });
+        send("done", { code: 1, jobId });
+      }
+      res.end();
+      return;
+    }
+
+    const fetchUrl = parseFetchUrlIntent(question);
+    let fetchedWebCtx = "";
+    if (fetchUrl) {
+      try {
+        const r = await fetch(fetchUrl, { headers: { "User-Agent": "Mozilla/5.0 (compatible; ieGravity/1.0)" } });
+        const html = await r.text();
+        const titleM = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const textOnly = html
+          .replace(/<script[\s\S]*?<\/script>/gi, " ")
+          .replace(/<style[\s\S]*?<\/style>/gi, " ")
+          .replace(/<[^>]+>/g, " ")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 3500);
+        fetchedWebCtx = `[Fetched live content from ${fetchUrl}${titleM ? ` (Title: ${titleM[1].trim()})` : ""}]:\n${textOnly}\n\n`;
+      } catch {}
+    }
+
     const send = startSse(res);
     const jobId = crypto.randomUUID();
     const { context: skillCtx, picked } = getActiveSkillsContext(question);
@@ -2023,7 +2414,7 @@ async function handleApi(req, res, url) {
     const cleanTarget = target && String(target).trim() !== "-" ? String(target).trim() : "";
     const isUrlTarget = /^https?:\/\//i.test(cleanTarget);
     const targetCtx = cleanTarget ? `[Attached ${isUrlTarget ? "website URL" : "context"}: ${cleanTarget}]\n` : "";
-    const enrichedQuestion = skillCtx + projCtx + targetCtx + String(question);
+    const enrichedQuestion = skillCtx + projCtx + targetCtx + (fetchedWebCtx || "") + String(question);
     const args = [...buildGlobalFlags({ mode, project: isDirProject ? null : project, allowRun }), "chat", enrichedQuestion, "--raw"];
     if (cleanTarget && !isUrlTarget) args.push("--target", cleanTarget);
     else if (isDirProject) args.push("--target", String(project));
