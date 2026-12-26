@@ -451,7 +451,14 @@ async function executeAgentTool(name, args, rootDir, send, ctx = {}) {
       rootDir,
     ];
     if (ctx.backend) cliArgs.push("--backend", String(ctx.backend));
-    const alreadyExists = fs.existsSync(path.join(rootDir, "app")) || fs.existsSync(path.join(rootDir, "craft.json"));
+    const craftJsonPath = path.join(rootDir, "craft.json");
+    if (fs.existsSync(craftJsonPath)) {
+      const m = parseJsonSafe(fs.readFileSync(craftJsonPath, "utf8"));
+      if (m && (m.status === "Chat" || m.status === "Workbench")) {
+        try { fs.unlinkSync(craftJsonPath); } catch {}
+      }
+    }
+    const alreadyExists = fs.existsSync(path.join(rootDir, "app")) || fs.existsSync(craftJsonPath);
     if (effectiveBuildWith && !alreadyExists) cliArgs.push("--build-with", effectiveBuildWith);
     if (ctx.rounds !== undefined && ctx.rounds !== null) cliArgs.push("--rounds", String(ctx.rounds));
 
@@ -2209,18 +2216,17 @@ async function handleApi(req, res, url) {
       name = path.basename(candidate);
     }
 
-    const craftJsonPath = path.join(dirPath, "craft.json");
-    const existing = fs.existsSync(craftJsonPath) ? (parseJsonSafe(fs.readFileSync(craftJsonPath, "utf8")) || {}) : {};
-    const nextMeta = {
-      ...existing,
-      name: existing.name || name,
-      sessionKind: existing.sessionKind || sessionKind,
-      target: existing.target || target || null,
-      status: existing.status || (sessionKind === "workbench" ? "Workbench" : "Chat"),
-      updatedAt: Date.now(),
+    const chatJsonPath = path.join(dirPath, ".iegravity-chat.json");
+    const existingChat = fs.existsSync(chatJsonPath) ? (parseJsonSafe(fs.readFileSync(chatJsonPath, "utf8")) || {}) : {};
+    const nextChat = {
+      ...existingChat,
+      name: existingChat.name || name,
+      sessionKind: existingChat.sessionKind || sessionKind,
+      target: existingChat.target || target || null,
+      updatedAt: existingChat.updatedAt || Date.now(),
     };
-    fs.writeFileSync(craftJsonPath, JSON.stringify(nextMeta, null, 2));
-    return sendJson(res, 200, { ok: true, name, path: dirPath, sessionKind: nextMeta.sessionKind, target: nextMeta.target });
+    fs.writeFileSync(chatJsonPath, JSON.stringify(nextChat, null, 2));
+    return sendJson(res, 200, { ok: true, name, path: dirPath, sessionKind: nextChat.sessionKind, target: nextChat.target });
   }
 
   if (req.method === "POST" && pathname === "/api/projects/save-chat") {
@@ -2230,14 +2236,6 @@ async function handleApi(req, res, url) {
     const chatJsonPath = path.join(projPath, ".iegravity-chat.json");
     const payload = { sessionKind, target, html, textFeed, updatedAt: Date.now() };
     fs.writeFileSync(chatJsonPath, JSON.stringify(payload, null, 2));
-    const craftJsonPath = path.join(projPath, "craft.json");
-    if (fs.existsSync(craftJsonPath)) {
-      const meta = parseJsonSafe(fs.readFileSync(craftJsonPath, "utf8")) || {};
-      meta.updatedAt = payload.updatedAt;
-      if (!meta.sessionKind) meta.sessionKind = sessionKind;
-      if (target && !meta.target) meta.target = target;
-      fs.writeFileSync(craftJsonPath, JSON.stringify(meta, null, 2));
-    }
     return sendJson(res, 200, { ok: true });
   }
 
@@ -3323,6 +3321,15 @@ function resolveFrameworkBuild(buildWith, requestText) {
       "--unattended",
     ];
     if (backend) args.push("--backend", String(backend));
+    if (projectFolder && fs.existsSync(String(projectFolder))) {
+      const cj = path.join(String(projectFolder), "craft.json");
+      if (fs.existsSync(cj)) {
+        const m = parseJsonSafe(fs.readFileSync(cj, "utf8"));
+        if (m && (m.status === "Chat" || m.status === "Workbench")) {
+          try { fs.unlinkSync(cj); } catch {}
+        }
+      }
+    }
     const projectAlreadyExists = Boolean(projectFolder && fs.existsSync(String(projectFolder)));
     if (effectiveBuildWith && !projectAlreadyExists) args.push("--build-with", effectiveBuildWith);
     if (rounds !== undefined && rounds !== null) args.push("--rounds", String(rounds));
