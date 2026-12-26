@@ -3667,6 +3667,15 @@ const server = http.createServer(async (req, res) => {
       await handleApi(req, res, url);
       return;
     }
+    if (lastPreviewPort && (url.pathname.startsWith("/_next/") || url.pathname.startsWith("/__nextjs") || url.pathname === "/favicon.ico")) {
+      try {
+        const pr = await fetch(`http://127.0.0.1:${lastPreviewPort}${url.pathname}${url.search}`, { headers: { accept: req.headers.accept || "*/*" } });
+        const buf = Buffer.from(await pr.arrayBuffer());
+        res.writeHead(pr.status, { "Content-Type": pr.headers.get("content-type") || "application/octet-stream", "Cache-Control": "no-store" });
+        res.end(buf);
+        return;
+      } catch {}
+    }
     if (url.pathname.startsWith("/preview/")) {
       // /preview/<base64url(projectDir)>/<file>
       const parts = url.pathname.slice("/preview/".length).split("/");
@@ -3743,6 +3752,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 const previewServers = new Map();
+let lastPreviewPort = null;
 
 async function ensureDynamicPreviewPort(appDir) {
   const key = path.resolve(appDir);
@@ -3776,6 +3786,7 @@ async function ensureDynamicPreviewPort(appDir) {
     env: { ...process.env, PORT: String(freePort), HOSTNAME: "127.0.0.1" },
   });
   const entry = { port: freePort, child, exited: false };
+  lastPreviewPort = freePort;
   child.on("close", () => { entry.exited = true; previewServers.delete(key); });
   previewServers.set(key, entry);
 
