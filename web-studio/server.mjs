@@ -433,6 +433,9 @@ const BUILTIN_SKILLS = [
   { id: "tavily-list", source: "global", name: "tavily-list", description: "Build deduplicated structured tables of matches from web search results.", body: "Confirm schema columns, deduplicate entries by canonical domain/ID, and cite sources." },
   { id: "tavily-monitor", source: "global", name: "tavily-monitor", description: "Build recurring web search or page extraction monitors with a saved baseline.", body: "Compare new results against a saved baseline and surface only meaningful changes." },
   { id: "tavily-sdk", source: "global", name: "tavily-sdk", description: "Build production-ready Tavily integrations for web search, extraction, crawling, and research.", body: "Follow Tavily SDK best practices for API key handling, retries, rate limits, and structured outputs." },
+  { id: "comfyui-flux-image-gen", source: "built-in", name: "comfyui-flux-image-gen", description: "Generate photorealistic 2D images and textures locally using ComfyUI + FLUX (Comfy-Org/comfy-mcp) instead of paid cloud APIs.", body: "When local ComfyUI (http://127.0.0.1:8188) or comfy-mcp is available, generate photorealistic 2D images with FLUX.1-schnell/dev and save outputs into app/public/images/ or app/assets/ with relative src paths." },
+  { id: "local-3d-mesh-gen", source: "built-in", name: "local-3d-mesh-gen", description: "Generate organic 3D .glb/.gltf meshes locally using Hunyuan3D-2, TRELLIS, or TripoSR (trellis_mcp / 3d-agent-mcp).", body: "Use local open-source 3D mesh pipelines (Tencent/Hunyuan3D-2, microsoft/TRELLIS, or VAST-AI-Research/TripoSR) via MCP or CLI to generate textured .glb meshes and load them with Three.js GLTFLoader, Stride, O3DE, or Godot." },
+  { id: "blender-3d-mcp", source: "built-in", name: "blender-3d-mcp", description: "Create, texture, and export 3D models and scenes using local Blender (bpy Python scripts or blender-mcp).", body: "Use Blender Python (bpy) scripts or blender-mcp to procedurally model, apply PBR materials, and export optimized .glb/.gltf 3D assets into app/public/models/." },
 ];
 
 let builtinSkillsSeeded = false;
@@ -1251,6 +1254,27 @@ async function handleApi(req, res, url) {
   }
 
   // Plugins (real plugins-list / plugins-add / plugins-test / plugins-remove)
+  if (req.method === "GET" && pathname === "/api/local-media/status") {
+    const checkHttp = async (url) => {
+      try {
+        const ac = new AbortController();
+        const t = setTimeout(() => ac.abort(), 800);
+        const r = await fetch(url, { signal: ac.signal });
+        clearTimeout(t);
+        return r.ok;
+      } catch { return false; }
+    };
+    const checkCmd = (cmd) => new Promise((resolve) => {
+      const r = spawn(process.platform === "win32" ? "where" : "which", [cmd], { windowsHide: true, env: getCliEnv() });
+      r.on("close", (c) => resolve(c === 0));
+    });
+    const [comfyRunning, blenderInstalled] = await Promise.all([
+      checkHttp("http://127.0.0.1:8188/system_stats"),
+      checkCmd("blender"),
+    ]);
+    return sendJson(res, 200, { ok: true, comfyui: comfyRunning, blender: blenderInstalled });
+  }
+
   if (req.method === "GET" && pathname === "/api/plugins") {
     const out = await runCli(["plugins-list", "--json"]);
     return sendJson(res, 200, { ok: out.code === 0, data: parseJsonSafe(out.stdout)?.result || null });

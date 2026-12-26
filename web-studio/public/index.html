@@ -1134,6 +1134,16 @@
 
             <div class="section-heading">MCP Plugins</div>
             <div class="setting-desc mb-12">Plugins add external MCP server tools (a command or an https:// address).</div>
+            <div id="local-media-status-row" class="setting-desc mb-10" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span><strong>Free Local 2D &amp; 3D Presets:</strong></span>
+              <span id="local-media-status-pill" class="ag-task-status">Checking local ComfyUI &amp; Blender…</span>
+            </div>
+            <div class="inline-actions mb-12" style="flex-wrap:wrap;gap:6px;">
+              <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="comfyui-mcp" data-mcp-cmd="uvx" data-mcp-args="comfy-mcp" title="Comfy-Org/comfy-mcp (FLUX 2D Photos)">+ ComfyUI / FLUX (2D)</button>
+              <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="trellis-3d-mcp" data-mcp-cmd="uvx" data-mcp-args="trellis-mcp" title="microsoft/TRELLIS &amp; Hunyuan3D-2 (3D Meshes)">+ TRELLIS / Hunyuan3D</button>
+              <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="triposr-3d-mcp" data-mcp-cmd="uvx" data-mcp-args="3d-agent-mcp" title="VAST-AI-Research/TripoSR (Fast 3D Meshes)">+ TripoSR (3D)</button>
+              <button type="button" class="btn-outline small-btn local-mcp-preset" data-mcp-id="blender-mcp" data-mcp-cmd="uvx" data-mcp-args="blender-mcp" title="Blender MCP (Local 3D Modeling)">+ Blender MCP</button>
+            </div>
             <div id="plugins-list-box" class="mb-14 setting-desc">No plugins yet.</div>
             <div class="setting-label mb-8">Add an MCP plugin</div>
             <div class="plugin-add-row"><input id="plugin-id" type="text" placeholder="id, e.g. docs" /><input id="plugin-cmd" type="text" placeholder="command, https:// address..." /><input id="plugin-args" type="text" placeholder="arguments (optional)" /></div>

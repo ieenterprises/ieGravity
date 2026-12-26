@@ -2447,8 +2447,49 @@ $$("[data-quick-skill]").forEach((btn) => {
   btn.addEventListener("click", () => installSkillFromUi(btn.dataset.quickSkill));
 });
 
+async function loadLocalMediaStatus() {
+  const pill = $("#local-media-status-pill");
+  if (!pill) return;
+  try {
+    const res = await fetch("/api/local-media/status");
+    const data = await res.json();
+    const comfy = data.comfyui ? "ComfyUI: Running (:8188)" : "ComfyUI: Not running (:8188)";
+    const blender = data.blender ? "Blender: Installed" : "Blender: Not found";
+    pill.textContent = `${comfy} · ${blender}`;
+    pill.className = `ag-task-status ${(data.comfyui || data.blender) ? "running" : ""}`;
+  } catch {
+    pill.textContent = "Local status unavailable";
+  }
+}
+
+$$(".local-mcp-preset").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    const id = btn.dataset.mcpId || "";
+    const command = btn.dataset.mcpCmd || "";
+    const args = btn.dataset.mcpArgs || "";
+    $("#plugin-id").value = id;
+    $("#plugin-cmd").value = command;
+    $("#plugin-args").value = args;
+    $("#plugin-status-msg").textContent = `Adding ${id} (${command} ${args})…`;
+    try {
+      const res = await fetch("/api/plugins", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "add", id, command, args }),
+      });
+      const data = await res.json();
+      $("#plugin-status-msg").textContent = data.ok
+        ? `Added '${id}' MCP preset! Make sure its local service/uvx is available.`
+        : (data.stderr || `Filled '${id}' preset below — click + Add or adjust command.`);
+      if (data.ok) loadPlugins();
+    } catch {
+      $("#plugin-status-msg").textContent = `Filled '${id}' preset below.`;
+    }
+  });
+});
+
 async function loadPlugins() {
   loadSkills();
+  loadLocalMediaStatus();
   try {
     const res = await fetch("/api/plugins");
     const data = await res.json();
