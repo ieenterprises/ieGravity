@@ -27,11 +27,12 @@ if (DATA_DIR) {
 }
 
 function getCliEnv() {
-  if (!DATA_DIR) return process.env;
+  if (!DATA_DIR) return { ...process.env, NODE_ENV: "development" };
   const venvBin = path.join(DATA_DIR, "venv", "bin");
   const npmBin = path.join(DATA_DIR, "npm-global", "bin");
   return {
     ...process.env,
+    NODE_ENV: "development",
     PATH: `${venvBin}${path.delimiter}${npmBin}${path.delimiter}${process.env.PATH || ""}`,
     HOME: DATA_DIR,
     XDG_CONFIG_HOME: path.join(DATA_DIR, "config"),
@@ -1282,11 +1283,13 @@ async function handleApi(req, res, url) {
 
   // Plugins (real plugins-list / plugins-add / plugins-test / plugins-remove)
   if (req.method === "GET" && pathname === "/api/local-media/status") {
-    const checkHttp = async (url) => {
+    const rawComfy = url.searchParams.get("comfyUrl") || "http://127.0.0.1:8188";
+    const comfyBase = String(rawComfy).trim().replace(/\/+$/, "");
+    const checkHttp = async (targetUrl) => {
       try {
         const ac = new AbortController();
-        const t = setTimeout(() => ac.abort(), 800);
-        const r = await fetch(url, { signal: ac.signal });
+        const t = setTimeout(() => ac.abort(), 1500);
+        const r = await fetch(targetUrl, { signal: ac.signal });
         clearTimeout(t);
         return r.ok;
       } catch { return false; }
@@ -1296,10 +1299,10 @@ async function handleApi(req, res, url) {
       r.on("close", (c) => resolve(c === 0));
     });
     const [comfyRunning, blenderInstalled] = await Promise.all([
-      checkHttp("http://127.0.0.1:8188/system_stats"),
+      checkHttp(`${comfyBase}/system_stats`),
       checkCmd("blender"),
     ]);
-    return sendJson(res, 200, { ok: true, comfyui: comfyRunning, blender: blenderInstalled });
+    return sendJson(res, 200, { ok: true, comfyui: comfyRunning, blender: blenderInstalled, comfyUrl: comfyBase });
   }
 
   if (req.method === "GET" && pathname === "/api/plugins") {
@@ -1318,7 +1321,7 @@ async function handleApi(req, res, url) {
     const cmdName = action === "test" ? "plugins-test" : "plugins-add";
     const cliArgs = [cmdName, "--id", safeId || String(id), "--command", String(command), "--json"];
     if (args && String(args).trim()) {
-      cliArgs.push("--args", String(args).trim());
+      cliArgs.push(`--args=${String(args).trim()}`);
     }
     const out = await runCli(cliArgs, { timeoutMs: 30000 });
     return sendJson(res, out.code === 0 ? 200 : 400, { ok: out.code === 0, data: parseJsonSafe(out.stdout), stderr: out.stderr });

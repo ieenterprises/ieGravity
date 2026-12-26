@@ -29,10 +29,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-venv \
     curl \
     bash \
+    xz-utils \
     chromium \
+    blender \
     libsqlite3-0 \
     postgresql-client \
     && rm -rf /var/lib/apt/lists/*
+
+# Install Rizin (Linux x86_64 static) for Deep binary analysis
+RUN RIZIN_URL="$(curl -fsSL https://api.github.com/repos/rizinorg/rizin/releases/latest | grep -o 'https://[^"]*static-x86_64\.tar\.xz' | head -n1)" && \
+    if [ -n "$RIZIN_URL" ]; then \
+      curl -fsSL -o /tmp/rizin.tar.xz "$RIZIN_URL" && \
+      mkdir -p /opt/rizin && \
+      tar -xf /tmp/rizin.tar.xz -C /opt/rizin --strip-components=1 && \
+      ln -sf /opt/rizin/bin/rizin /usr/local/bin/rizin && \
+      ln -sf /opt/rizin/bin/rz-* /usr/local/bin/ 2>/dev/null || true && \
+      rm -f /tmp/rizin.tar.xz; \
+    fi
 
 # Install uv / uvx for MCP plugins (comfy-mcp, trellis-mcp, blender-mcp, etc.)
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /usr/local/bin/

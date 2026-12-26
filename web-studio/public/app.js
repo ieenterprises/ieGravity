@@ -2552,10 +2552,11 @@ $$("[data-quick-skill]").forEach((btn) => {
 async function loadLocalMediaStatus() {
   const pill = $("#local-media-status-pill");
   const aiPill = $("#ai-local-media-status");
+  const comfyUrl = (localStorage.getItem("iegravity_comfyui_url") || "http://127.0.0.1:8188").trim();
   try {
-    const res = await fetch("/api/local-media/status");
+    const res = await fetch(`/api/local-media/status?comfyUrl=${encodeURIComponent(comfyUrl)}`);
     const data = await res.json();
-    const comfy = data.comfyui ? "ComfyUI: Running (:8188)" : "ComfyUI: Not running (:8188)";
+    const comfy = data.comfyui ? `ComfyUI: Connected` : `ComfyUI: Not reachable`;
     const blender = data.blender ? "Blender: Installed" : "Blender: Not found";
     const text = `${comfy} · ${blender}`;
     const cls = `ag-task-status ${(data.comfyui || data.blender) ? "running" : ""}`;
