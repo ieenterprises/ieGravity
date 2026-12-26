@@ -17,6 +17,461 @@ const WB_PROJECT_DIR = DATA_DIR ? path.join(DATA_DIR, "workbench.cany") : path.j
 const SKILLS_DIR = DATA_DIR ? path.join(DATA_DIR, "skills") : path.join(os.homedir(), ".iegravity", "skills");
 const SKILLS_STATE_FILE = DATA_DIR ? path.join(DATA_DIR, "skills-state.json") : path.join(os.homedir(), ".iegravity", "skills-state.json");
 const IMAGE_API_CONFIG_FILE = DATA_DIR ? path.join(DATA_DIR, "config", "image-api.json") : path.join(os.homedir(), ".iegravity", "image-api.json");
+const AGENT_BRAIN_KEYS_FILE = DATA_DIR ? path.join(DATA_DIR, "config", "agent-brains.json") : path.join(os.homedir(), ".iegravity", "agent-brains.json");
+
+function readAgentBrainKeys() {
+  try {
+    if (fs.existsSync(AGENT_BRAIN_KEYS_FILE)) {
+      return JSON.parse(fs.readFileSync(AGENT_BRAIN_KEYS_FILE, "utf8")) || {};
+    }
+  } catch {}
+  return {};
+}
+
+function saveAgentBrainKey(name, info) {
+  if (!name) return;
+  const map = readAgentBrainKeys();
+  map[name] = { ...(map[name] || {}), ...info, updatedAt: Date.now() };
+  fs.mkdirSync(path.dirname(AGENT_BRAIN_KEYS_FILE), { recursive: true });
+  fs.writeFileSync(AGENT_BRAIN_KEYS_FILE, JSON.stringify(map, null, 2));
+}
+
+async function resolveActiveAgentBrain(preferredName = "") {
+  try {
+    const out = await runCli(["ai", "list", "--json"]);
+    const list = parseJsonSafe(out.stdout);
+    if (!Array.isArray(list) || list.length === 0) return null;
+    const enabled = list.filter((b) => b.enabled !== false && b.kind === "openai_compatible" && b.base_url);
+    const chosen = (preferredName && enabled.find((b) => b.name === preferredName)) || enabled[0];
+    if (!chosen) return null;
+    const saved = readAgentBrainKeys()[chosen.name] || {};
+    const imgCfg = readImageApiConfig();
+    const isIeCloud = String(chosen.base_url || "").includes("iecloudbase.com");
+    const apiKey = saved.apiKey || (isIeCloud ? imgCfg.apiKey : "") || process.env.IECLOUDBASE_API_KEY || process.env.OPENAI_API_KEY || "";
+    if (!apiKey) return null;
+    return {
+      name: chosen.name,
+      baseUrl: String(chosen.base_url).replace(/\/+$/, ""),
+      model: chosen.model || saved.model || "gpt-4o-mini",
+      apiKey,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const AGENT_TOOLS = [
+  {
+    type: "function",
+    function: {
+      name: "run_command",
+      description: "Run any shell/terminal command in the project workspace (tracked in Workspace -> Background Tasks).",
+      parameters: {
+        type: "object",
+        properties: {
+          command: { type: "string", description: "Shell command to execute" },
+          background: { type: "boolean", description: "Set true to start in background (e.g., dev server)" },
+        },
+        required: ["command"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "read_file",
+      description: "Read a text file in the active project folder.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "Relative or absolute file path" },
+        },
+        required: ["path"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "write_file",
+      description: "Create or overwrite a file in the active project folder.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+          content: { type: "string" },
+        },
+        required: ["path", "content"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "edit_file",
+      description: "Replace exact text inside an existing project file.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string" },
+          target: { type: "string" },
+          replacement: { type: "string" },
+        },
+        required: ["path", "target", "replacement"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_files",
+      description: "List files in the active project folder.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "grep_files",
+      description: "Search for a text query across files in the active project folder.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "web_search",
+      description: "Search the live web for current facts, documentation, or links.",
+      parameters: {
+        type: "object",
+        properties: { query: { type: "string" } },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "fetch_url",
+      description: "Fetch and read the live text content and title of a webpage URL.",
+      parameters: {
+        type: "object",
+        properties: { url: { type: "string" } },
+        required: ["url"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "git_action",
+      description: "Run git operations: status, diff, log, clone, or commit_and_push.",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["status", "diff", "log", "clone", "commit_and_push"] },
+          repoUrl: { type: "string" },
+        },
+        required: ["action"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "generate_image",
+      description: "Generate a photorealistic 2D image via ieCloudbase FLUX 2D and save to app/public/images/.",
+      parameters: {
+        type: "object",
+        properties: {
+          prompt: { type: "string" },
+          filename: { type: "string" },
+        },
+        required: ["prompt"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "install_skill",
+      description: "Install an AI agent skill from GitHub (owner/repo) or skills.sh.",
+      parameters: {
+        type: "object",
+        properties: { repo: { type: "string" } },
+        required: ["repo"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "install_mcp",
+      description: "Install an MCP plugin preset (sculta, blender, trellis, triposr, react bits, designlang).",
+      parameters: {
+        type: "object",
+        properties: { preset: { type: "string" } },
+        required: ["preset"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "open_ui",
+      description: "Open a UI panel or preview in ieGravity (open_terminal, open_workspace, open_review, open_workbench, open_settings, open_folder, open_preview, open_file).",
+      parameters: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["open_terminal", "open_workspace", "open_review", "open_workbench", "open_settings", "open_folder", "open_preview", "open_file"] },
+          filePath: { type: "string" },
+          tab: { type: "string" },
+        },
+        required: ["action"],
+      },
+    },
+  },
+];
+
+async function executeAgentTool(name, args, rootDir, send) {
+  const safePath = (p) => path.isAbsolute(String(p)) ? path.resolve(String(p)) : path.resolve(rootDir, String(p));
+  if (name === "run_command") {
+    const task = createBgTask({
+      title: String(args.command || "cmd").slice(0, 48),
+      kind: "task",
+      command: String(args.command || ""),
+      cwd: rootDir,
+      isInteractive: false,
+    });
+    if (args.background) {
+      send("event", { type: "message", text: "", uiAction: { action: "open_task", taskId: task.id } });
+      return { ok: true, background: true, taskId: task.id };
+    }
+    let out = task.buffer || "";
+    const exitCode = await new Promise((resolve) => {
+      if (task.status !== "running") return resolve(task.exitCode ?? 0);
+      const listener = (ev, data) => {
+        if (ev === "data" && data?.text) out += data.text;
+        else if (ev === "exit") { task.subscribers.delete(listener); resolve(data?.exitCode ?? 0); }
+      };
+      task.subscribers.add(listener);
+      setTimeout(() => { task.subscribers.delete(listener); resolve(0); }, 25000);
+    });
+    return { ok: exitCode === 0, exitCode, taskId: task.id, output: out.slice(-4000) };
+  }
+  if (name === "read_file") {
+    const fp = safePath(args.path);
+    if (!fs.existsSync(fp)) return { ok: false, error: "File not found" };
+    const txt = fs.readFileSync(fp, "utf8");
+    return { ok: true, path: fp, content: txt.slice(0, 12000), truncated: txt.length > 12000 };
+  }
+  if (name === "write_file") {
+    const fp = safePath(args.path);
+    fs.mkdirSync(path.dirname(fp), { recursive: true });
+    fs.writeFileSync(fp, String(args.content ?? ""), "utf8");
+    return { ok: true, path: fp };
+  }
+  if (name === "edit_file") {
+    const fp = safePath(args.path);
+    if (!fs.existsSync(fp)) return { ok: false, error: "File not found" };
+    const txt = fs.readFileSync(fp, "utf8");
+    if (!txt.includes(String(args.target))) return { ok: false, error: "Target text not found" };
+    fs.writeFileSync(fp, txt.replace(String(args.target), String(args.replacement ?? "")), "utf8");
+    return { ok: true, path: fp };
+  }
+  if (name === "list_files") {
+    const files = [];
+    const walk = (d, depth = 0) => {
+      if (depth > 3 || files.length > 120) return;
+      for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+        if (ent.name === "node_modules" || ent.name === ".git" || ent.name.startsWith(".iegravity")) continue;
+        const full = path.join(d, ent.name);
+        if (ent.isDirectory()) walk(full, depth + 1);
+        else files.push(path.relative(rootDir, full).replace(/\\/g, "/"));
+      }
+    };
+    try { walk(rootDir); } catch {}
+    return { ok: true, rootDir, files };
+  }
+  if (name === "grep_files") {
+    const matches = [];
+    const qLow = String(args.query || "").toLowerCase();
+    const walk = (d, depth = 0) => {
+      if (depth > 4 || matches.length > 40) return;
+      for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+        if (ent.name === "node_modules" || ent.name === ".git" || ent.name.startsWith(".iegravity")) continue;
+        const full = path.join(d, ent.name);
+        if (ent.isDirectory()) walk(full, depth + 1);
+        else {
+          try {
+            const txt = fs.readFileSync(full, "utf8");
+            if (txt.length < 200000 && txt.toLowerCase().includes(qLow)) {
+              txt.split(/\r?\n/).forEach((ln, idx) => {
+                if (matches.length < 40 && ln.toLowerCase().includes(qLow)) {
+                  matches.push(`${path.relative(rootDir, full).replace(/\\/g, "/")}:${idx + 1}: ${ln.trim().slice(0, 120)}`);
+                }
+              });
+            }
+          } catch {}
+        }
+      }
+    };
+    try { walk(rootDir); } catch {}
+    return { ok: true, matches };
+  }
+  if (name === "web_search") {
+    const r = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(String(args.query || ""))}`, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; ieGravity/1.0)" },
+    });
+    const html = await r.text();
+    const results = [];
+    const re = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/gi;
+    let m;
+    while ((m = re.exec(html)) && results.length < 6) {
+      const clean = (s) => s.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+      results.push({ title: clean(m[2]), snippet: clean(m[3]), url: m[1] });
+    }
+    return { ok: true, results };
+  }
+  if (name === "fetch_url") {
+    const r = await fetch(String(args.url || ""), { headers: { "User-Agent": "Mozilla/5.0 (compatible; ieGravity/1.0)" } });
+    const html = await r.text();
+    const titleM = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    const text = html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 5000);
+    return { ok: r.ok, status: r.status, title: titleM ? titleM[1].trim() : "", text };
+  }
+  if (name === "git_action") {
+    if (args.action === "commit_and_push" && args.repoUrl) {
+      let log = "";
+      const ok = await runGitPushToRepo(rootDir, args.repoUrl, (s) => (log += s));
+      return { ok, log: log.slice(-2000) };
+    }
+    if (args.action === "clone" && args.repoUrl) {
+      const repoName = String(args.repoUrl).replace(/\.git$/i, "").split("/").pop() || `repo-${Date.now()}`;
+      const destDir = path.join(DEFAULT_PROJECTS_DIR, repoName);
+      const code = await new Promise((resolve) => {
+        const c = spawn("git", ["clone", String(args.repoUrl), destDir], { windowsHide: true, stdio: "ignore" });
+        c.on("close", resolve);
+      });
+      if (code === 0) {
+        fs.writeFileSync(path.join(destDir, "craft.json"), JSON.stringify({ name: repoName, target: args.repoUrl, status: "Ready", updatedAt: Date.now() }, null, 2));
+        send("event", { type: "message", text: "", uiAction: { action: "reload_projects" } });
+      }
+      return { ok: code === 0, path: destDir };
+    }
+    const gitArgs = args.action === "status" ? ["status", "-s"] : args.action === "diff" ? ["diff", "--stat"] : ["log", "-n", "10", "--oneline"];
+    let out = "";
+    const code = await new Promise((resolve) => {
+      const c = spawn("git", gitArgs, { cwd: rootDir, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+      c.stdout.on("data", (d) => (out += d.toString("utf8")));
+      c.stderr.on("data", (d) => (out += d.toString("utf8")));
+      c.on("close", resolve);
+    });
+    return { ok: code === 0, output: out.trim() };
+  }
+  if (name === "generate_image") {
+    const cfg = readImageApiConfig();
+    const apiKey = cfg.apiKey || process.env.IECLOUDBASE_API_KEY || process.env.DEEPINFRA_API_KEY || "";
+    if (!apiKey) return { ok: false, error: "No ieCloudbase FLUX API key configured in Settings -> AI." };
+    const r = await fetch(`${cfg.apiUrl.replace(/\/+$/, "")}/images/generations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({ model: cfg.model, prompt: String(args.prompt || ""), n: 1, size: "1024x1024", response_format: "b64_json" }),
+    });
+    const data = await r.json().catch(() => null);
+    const item = data?.data?.[0];
+    let buf = item?.b64_json ? Buffer.from(item.b64_json, "base64") : null;
+    if (!buf && item?.url) {
+      const ir = await fetch(item.url);
+      if (ir.ok) buf = Buffer.from(await ir.arrayBuffer());
+    }
+    if (!r.ok || !buf) return { ok: false, error: data?.error?.message || `HTTP ${r.status}` };
+    const outDir = path.join(rootDir, "app", "public", "images");
+    fs.mkdirSync(outDir, { recursive: true });
+    const safeName = path.basename(String(args.filename || `flux-${Date.now()}.png`)).replace(/[^a-zA-Z0-9._-]+/g, "_");
+    const absPath = path.join(outDir, safeName);
+    fs.writeFileSync(absPath, buf);
+    return { ok: true, path: `images/${safeName}`, absPath };
+  }
+  if (name === "install_skill") {
+    const res = await installSkillsFromSource(String(args.repo || ""));
+    return { ok: true, installed: res.installed, repoUrl: res.repoUrl };
+  }
+  if (name === "install_mcp") {
+    const q = String(args.preset || "").toLowerCase();
+    const spec = Object.entries(MCP_PRESET_MAP).find(([k]) => q.includes(k))?.[1];
+    if (!spec) return { ok: false, error: `Unknown MCP preset: ${args.preset}` };
+    const out = await runCli(["plugins-add", "--id", spec.id, "--command", spec.command, `--args=${spec.args}`, "--json"]);
+    return { ok: out.code === 0, id: spec.id };
+  }
+  if (name === "open_ui") {
+    send("event", { type: "message", text: "", uiAction: { action: args.action, filePath: args.filePath, tab: args.tab } });
+    return { ok: true, opened: args.action };
+  }
+  return { ok: false, error: `Unknown tool: ${name}` };
+}
+
+async function runAutonomousAgentLoop({ brain, question, enrichedQuestion, projectDir, send, req }) {
+  const rootDir = projectDir && fs.existsSync(projectDir) ? projectDir : DEFAULT_PROJECTS_DIR;
+  let aborted = false;
+  req.on("close", () => { aborted = true; });
+
+  const sysPrompt = [
+    "You are ieGravity's autonomous AI agent (matching Antigravity and Claude Code).",
+    `Active workspace/project directory: ${rootDir}`,
+    "You have real tools to run terminal commands, read/write/edit/list/search files, search the web, fetch URLs, run git/GitHub actions, generate FLUX 2D images, install skills/MCP plugins, and open Workspace UI panels.",
+    "Use tools whenever needed to gather real facts or perform requested actions. Never invent file contents or command outputs. Respond concisely in clean Markdown.",
+  ].join("\n");
+
+  const messages = [
+    { role: "system", content: sysPrompt },
+    { role: "user", content: enrichedQuestion },
+  ];
+
+  for (let step = 0; step < 10; step++) {
+    if (aborted) return true;
+    const resp = await fetch(`${brain.baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${brain.apiKey}` },
+      body: JSON.stringify({ model: brain.model, messages, tools: AGENT_TOOLS, tool_choice: "auto" }),
+    });
+    if (!resp.ok) return false;
+    const data = await resp.json().catch(() => null);
+    const msg = data?.choices?.[0]?.message;
+    if (!msg) return false;
+
+    const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+    if (toolCalls.length === 0) {
+      if (msg.content) send("event", { type: "message", text: msg.content });
+      return true;
+    }
+
+    messages.push(msg);
+    for (const tc of toolCalls) {
+      if (aborted) return true;
+      const fnName = tc.function?.name || "";
+      let fnArgs = {};
+      try { fnArgs = JSON.parse(tc.function?.arguments || "{}"); } catch {}
+      send("note", { text: `🔧 ${fnName}(${JSON.stringify(fnArgs).slice(0, 80)})\n` });
+      let result;
+      try {
+        result = await executeAgentTool(fnName, fnArgs, rootDir, send);
+      } catch (err) {
+        result = { ok: false, error: err.message };
+      }
+      messages.push({
+        role: "tool",
+        tool_call_id: tc.id,
+        content: JSON.stringify(result),
+      });
+    }
+  }
+  return true;
+}
 
 function readImageApiConfig() {
   try {
@@ -1928,6 +2383,9 @@ async function handleApi(req, res, url) {
       stdinText = `${apiKey}\n`;
     }
     const out = await runCli(args, { stdinText });
+    if (out.code === 0 && apiKey) {
+      saveAgentBrainKey(name, { baseUrl: baseUrl || "", model: model || "", apiKey });
+    }
     return sendJson(res, out.code === 0 ? 200 : 400, {
       ok: out.code === 0,
       stdout: out.stdout.trim(),
@@ -2415,6 +2873,25 @@ async function handleApi(req, res, url) {
     const isUrlTarget = /^https?:\/\//i.test(cleanTarget);
     const targetCtx = cleanTarget ? `[Attached ${isUrlTarget ? "website URL" : "context"}: ${cleanTarget}]\n` : "";
     const enrichedQuestion = skillCtx + projCtx + targetCtx + (fetchedWebCtx || "") + String(question);
+
+    const agentBrain = await resolveActiveAgentBrain(backend || "");
+    if (agentBrain) {
+      send("started", { jobId });
+      const handled = await runAutonomousAgentLoop({
+        brain: agentBrain,
+        question,
+        enrichedQuestion,
+        projectDir: isDirProject ? String(project) : DEFAULT_PROJECTS_DIR,
+        send,
+        req,
+      }).catch(() => false);
+      if (handled) {
+        send("done", { code: 0, jobId });
+        res.end();
+        return;
+      }
+    }
+
     const args = [...buildGlobalFlags({ mode, project: isDirProject ? null : project, allowRun }), "chat", enrichedQuestion, "--raw"];
     if (cleanTarget && !isUrlTarget) args.push("--target", cleanTarget);
     else if (isDirProject) args.push("--target", String(project));
