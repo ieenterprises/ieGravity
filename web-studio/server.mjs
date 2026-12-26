@@ -498,6 +498,7 @@ async function runAutonomousAgentLoop({ brain, question, enrichedQuestion, proje
     `Active workspace/project directory: ${rootDir}`,
     "You have real tools to run terminal commands, read/write/edit/list/search files, search the web, fetch URLs, run git/GitHub actions, generate FLUX 2D images, install skills/MCP plugins, open Workspace UI panels, and run `build_app` (the full Study -> Build -> Check -> Ready pipeline).",
     "When the user asks to build, create, or make a full website, app, game, or animated video, call `build_app` (after optionally calling `web_search`, `fetch_url`, or `generate_image` first if helpful).",
+    "CRITICAL: Do NOT stop mid-task to announce 'Next Steps' or 'I am proceeding with...'. Keep calling tools continuously until ALL work is completely finished, built, and verified. Only send a final message with no tool calls when the entire task is 100% done.",
     "Use tools whenever needed to gather real facts or perform requested actions. Never invent file contents or command outputs. Respond concisely in clean Markdown.",
   ].join("\n");
 
@@ -506,7 +507,8 @@ async function runAutonomousAgentLoop({ brain, question, enrichedQuestion, proje
     { role: "user", content: enrichedQuestion },
   ];
 
-  for (let step = 0; step < 10; step++) {
+  let nudges = 0;
+  for (let step = 0; step < 35; step++) {
     if (aborted) return true;
     const resp = await fetch(`${brain.baseUrl}/chat/completions`, {
       method: "POST",
@@ -520,7 +522,15 @@ async function runAutonomousAgentLoop({ brain, question, enrichedQuestion, proje
 
     const toolCalls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
     if (toolCalls.length === 0) {
-      if (msg.content) send("event", { type: "message", text: msg.content });
+      const txt = String(msg.content || "");
+      const looksUnfinished = /\b(I am proceeding|Next Steps|I will now|continuing with|Next, I will|I'll now)\b/i.test(txt);
+      if (looksUnfinished && nudges < 3 && step < 30) {
+        nudges++;
+        messages.push(msg);
+        messages.push({ role: "user", content: "Do not stop to narrate next steps. Execute the remaining steps using your tools now until the project is completely built and verified." });
+        continue;
+      }
+      if (txt) send("event", { type: "message", text: txt });
       return true;
     }
 
