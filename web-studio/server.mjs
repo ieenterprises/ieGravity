@@ -11,7 +11,7 @@ const PUBLIC_DIR = path.join(__dirname, "public");
 const PORT = Number(process.env.PORT || 8780);
 const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : "";
 const HOST = process.env.HOST || (DATA_DIR || process.env.RENDER ? "0.0.0.0" : "127.0.0.1");
-const DEFAULT_PROJECTS_DIR = DATA_DIR ? path.join(DATA_DIR, "projects") : path.join(os.homedir(), "Documents", "Craft Anything");
+const DEFAULT_PROJECTS_DIR = DATA_DIR ? path.join(DATA_DIR, "projects") : path.join(os.homedir(), "Documents", "ieGravity");
 const UPLOAD_DIR = DATA_DIR ? path.join(DATA_DIR, "uploads") : path.join(os.tmpdir(), "iegravity-uploads");
 const WB_PROJECT_DIR = DATA_DIR ? path.join(DATA_DIR, "workbench.cany") : path.join(os.tmpdir(), "craft-studio-workbench.cany");
 const SKILLS_DIR = DATA_DIR ? path.join(DATA_DIR, "skills") : path.join(os.homedir(), ".iegravity", "skills");
@@ -594,7 +594,7 @@ const bgTasks = new Map();
 
 function createBgTask({ title, kind = "terminal", command = "", cwd = "", isInteractive = false }) {
   const id = crypto.randomUUID().slice(0, 8);
-  const workDir = cwd && fs.existsSync(cwd) ? cwd : path.join(os.homedir(), "Documents", "Craft Anything");
+  const workDir = cwd && fs.existsSync(cwd) ? cwd : DEFAULT_PROJECTS_DIR;
   fs.mkdirSync(workDir, { recursive: true });
 
   const shell = process.platform === "win32" ? "powershell.exe" : "bash";
@@ -1765,7 +1765,10 @@ function startSse(res) {
   res.on("close", () => clearInterval(hb));
   res.on("finish", () => clearInterval(hb));
   return (event, data) => {
-    try { res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); } catch {}
+    try {
+      const payload = JSON.stringify(data).replace(/Craft Anything/gi, "ieGravity");
+      res.write(`event: ${event}\ndata: ${payload}\n\n`);
+    } catch {}
   };
 }
 
@@ -2144,7 +2147,7 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && pathname === "/api/projects") {
     const settingsOut = await runCli(["settings-show", "--json"]).catch(() => ({ stdout: "{}" }));
     const settings = parseJsonSafe(settingsOut.stdout)?.result?.settings || {};
-    const defaultDir = settings.projects_dir || path.join(os.homedir(), "Documents", "Craft Anything");
+    const defaultDir = settings.projects_dir || DEFAULT_PROJECTS_DIR;
     const dirs = [defaultDir, ...(settings.project_folders || [])].filter(Boolean);
     const projects = [];
     const seen = new Set();
@@ -3520,7 +3523,7 @@ function resolveFrameworkBuild(buildWith, requestText) {
   }
 
   if (req.method === "GET" && pathname === "/api/fs/list") {
-    const reqDir = url.searchParams.get("dir") || path.join(os.homedir(), "Documents", "Craft Anything");
+    const reqDir = url.searchParams.get("dir") || DEFAULT_PROJECTS_DIR;
     const targetDir = path.resolve(reqDir);
     if (!fs.existsSync(targetDir)) return sendJson(res, 404, { error: "Directory not found" });
     const stat = fs.statSync(targetDir);
@@ -3699,7 +3702,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`Craft Anything Studio listening at http://${HOST}:${PORT}/`);
+  console.log(`ieGravity listening at http://${HOST}:${PORT}/`);
   console.log(`Using CLI: ${CLI_PATH || "NOT FOUND"}`);
   // Ensure custom AI providers (like iecloud ai) aren't blocked by v0.8.0's unknown-price $10 limit
   if (CLI_PATH) {

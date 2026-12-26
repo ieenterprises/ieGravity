@@ -3,7 +3,7 @@ const $$ = (sel) => Array.from(document.querySelectorAll(sel));
 
 const DEFAULT_SETTINGS = {
   uiMode: "simple",
-  projectsDir: "C:\\Users\\hp\\Documents\\Craft Anything",
+  projectsDir: "C:\\Users\\hp\\Documents\\ieGravity",
   extraFolders: [],
   existingFiles: "ask",
   theme: "light",
@@ -267,7 +267,7 @@ $$("#ctx-popover [data-ctx-action]").forEach((item) => {
 });
 $("#check-updates-btn").addEventListener("click", () => {
   $("#help-popover").classList.add("hidden");
-  alert("You are running Craft Anything Studio (CLI 0.7.0).");
+  alert("You are running ieGravity Studio.");
 });
 
 // Sidebar & Projects
@@ -2017,7 +2017,7 @@ function renderWbViewer() {
   pre.classList.remove("hidden");
 
   if (wbState.cleanRoomBlocked) {
-    pre.innerHTML = `<div class="re-banner"><span class="re-pill guess">Clean room</span><span>Looking inside code and files requires <strong>Deep mode</strong> (uses Craft Anything's built-in decompiler, or Ghidra if installed).</span><button id="wb-enable-deep-inline" class="btn-dark small">🔬 Turn on Deep mode</button></div>`;
+    pre.innerHTML = `<div class="re-banner"><span class="re-pill guess">Clean room</span><span>Looking inside code and files requires <strong>Deep mode</strong> (uses ieGravity's built-in decompiler, or Ghidra if installed).</span><button id="wb-enable-deep-inline" class="btn-dark small">🔬 Turn on Deep mode</button></div>`;
     $("#wb-enable-deep-inline")?.addEventListener("click", () => {
       state.settings.inspectionMode = "deep";
       saveSettings("deep_mode", true);
