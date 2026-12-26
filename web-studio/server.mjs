@@ -458,16 +458,19 @@ async function executeAgentTool(name, args, rootDir, send, ctx = {}) {
         try { fs.unlinkSync(craftJsonPath); } catch {}
       }
     }
-    const alreadyExists = fs.existsSync(path.join(rootDir, "app")) || fs.existsSync(craftJsonPath);
+    const alreadyExists = fs.existsSync(rootDir);
     if (effectiveBuildWith && !alreadyExists) cliArgs.push("--build-with", effectiveBuildWith);
     if (ctx.rounds !== undefined && ctx.rounds !== null) cliArgs.push("--rounds", String(ctx.rounds));
 
     send("note", { text: `🚀 Starting Study → Build → Check → Ready pipeline in ${rootDir}...\n` });
+    let cliOut = "";
     const exitCode = await new Promise((resolve) => {
       const child = spawn(CLI_PATH, cliArgs, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env: getCliEnv() });
       let lineBuf = "";
       child.stdout.on("data", (chunk) => {
-        lineBuf += chunk.toString("utf8");
+        const s = chunk.toString("utf8");
+        cliOut += s;
+        lineBuf += s;
         const lines = lineBuf.split(/\r?\n/);
         lineBuf = lines.pop() ?? "";
         for (const line of lines) {
@@ -479,11 +482,14 @@ async function executeAgentTool(name, args, rootDir, send, ctx = {}) {
       });
       child.stderr.on("data", (chunk) => {
         const txt = chunk.toString("utf8").trim();
-        if (txt) send("note", { text: txt });
+        if (txt) {
+          cliOut += txt + "\n";
+          send("note", { text: txt });
+        }
       });
       child.on("close", (code) => resolve(code ?? 1));
     });
-    return { ok: exitCode === 0, exitCode, projectDir: rootDir };
+    return { ok: exitCode === 0, exitCode, output: cliOut.slice(-1500), projectDir: rootDir };
   }
   return { ok: false, error: `Unknown tool: ${name}` };
 }
@@ -497,7 +503,7 @@ async function runAutonomousAgentLoop({ brain, question, enrichedQuestion, proje
     "You are ieGravity's autonomous AI agent (matching Antigravity and Claude Code).",
     `Active workspace/project directory: ${rootDir}`,
     "You have real tools to run terminal commands, read/write/edit/list/search files, search the web, fetch URLs, run git/GitHub actions, generate FLUX 2D images, install skills/MCP plugins, open Workspace UI panels, and run `build_app` (the full Study -> Build -> Check -> Ready pipeline).",
-    "When the user asks to build, create, or make a full website, app, game, or animated video, call `build_app` (after optionally calling `web_search`, `fetch_url`, or `generate_image` first if helpful).",
+    "When the user asks to build, create, or make a full website, app, game, or animated video, ALWAYS call `build_app` with a complete `request` (after optionally calling `web_search`, `fetch_url`, or `generate_image` first if helpful). Do NOT manually recreate an entire app with `write_file` when `build_app` succeeds; if you ever write files manually, you MUST also create `package.json`, run `npm install && npm run build`, and verify a built `index.html` exists for preview.",
     "CRITICAL: Do NOT stop mid-task to announce 'Next Steps' or 'I am proceeding with...'. Keep calling tools continuously until ALL work is completely finished, built, and verified. Only send a final message with no tool calls when the entire task is 100% done.",
     "Use tools whenever needed to gather real facts or perform requested actions. Never invent file contents or command outputs. Respond concisely in clean Markdown.",
   ].join("\n");
