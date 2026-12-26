@@ -719,13 +719,16 @@ async function openExistingWorkbenchChat(p) {
   try {
     const res = await fetch(`/api/projects/load-chat?path=${encodeURIComponent(p.path)}`);
     const out = await res.json();
-    if (out.ok && out.data?.textFeed !== undefined) {
-      feed.textContent = out.data.textFeed;
+    if (out.ok && out.data?.html) {
+      feed.innerHTML = out.data.html;
+      rehydrateProjectFeed(feed);
+    } else if (out.ok && out.data?.textFeed !== undefined) {
+      feed.innerHTML = `<div class="proj-card-msg">${escapeHtml(out.data.textFeed)}</div>`;
     } else {
-      feed.textContent = `Restored Workbench session: ${p.name}\n`;
+      feed.innerHTML = `<div class="setting-desc">Restored Workbench session: ${escapeHtml(p.name)}</div>`;
     }
   } catch {
-    feed.textContent = `Restored Workbench session: ${p.name}\n`;
+    feed.innerHTML = `<div class="setting-desc">Restored Workbench session: ${escapeHtml(p.name)}</div>`;
   }
   feed.scrollTop = feed.scrollHeight;
 }
@@ -2322,7 +2325,15 @@ $("#wb-agent-form").addEventListener("submit", async (e) => {
   const fullQ = buildPromptWithAttachments(q, atts);
   $("#wb-agent-input").value = "";
   const feed = $("#wb-console-feed");
-  feed.textContent += `\nYou: ${q}\nieGravity: `;
+  if (feed.querySelector(".setting-desc") && feed.children.length === 1) feed.innerHTML = "";
+
+  const userWrap = document.createElement("div");
+  userWrap.innerHTML = buildUserTurnHtml(q || "Attached context");
+  const userTurn = userWrap.firstElementChild;
+  if (userTurn) {
+    feed.appendChild(userTurn);
+    rehydrateProjectFeed(feed);
+  }
 
   if (!wbState.activeChatPath) {
     try {
@@ -2338,7 +2349,7 @@ $("#wb-agent-form").addEventListener("submit", async (e) => {
       const edata = await er.json();
       if (edata.ok && edata.path) {
         wbState.activeChatPath = edata.path;
-        persistChatToServer(wbState.activeChatPath, "workbench", wbState.activeTarget || null, "", feed.textContent);
+        persistChatToServer(wbState.activeChatPath, "workbench", wbState.activeTarget || null, feed.innerHTML, feed.innerText);
         loadProjects();
       }
     } catch {}
@@ -2347,16 +2358,28 @@ $("#wb-agent-form").addEventListener("submit", async (e) => {
   const idata = await classifyUserPrompt(q, wbState.activeTarget || "");
   if (idata.intent === "preview_url" && idata.url) {
     openPreviewUrlInBrowser(idata.url);
-    feed.textContent += `Opened preview for ${idata.url}\n`;
+    const a = document.createElement("div");
+    a.className = "proj-card-msg";
+    a.textContent = `Opened preview for ${idata.url}`;
+    feed.appendChild(a);
     feed.scrollTop = feed.scrollHeight;
-    if (wbState.activeChatPath) persistChatToServer(wbState.activeChatPath, "workbench", wbState.activeTarget || null, "", feed.textContent);
+    if (wbState.activeChatPath) persistChatToServer(wbState.activeChatPath, "workbench", wbState.activeTarget || null, feed.innerHTML, feed.innerText);
     return;
   }
+
+  const a = document.createElement("div");
+  a.className = "proj-card-msg";
+  a._turnId = "wb-turn-" + Date.now();
+  a.dataset.turnId = a._turnId;
+  a.textContent = "Thinking…";
+  feed.appendChild(a);
+  feed.scrollTop = feed.scrollHeight;
 
   $("#wb-console-status").textContent = "Running…";
   $("#wb-agent-stop").classList.remove("hidden");
   $("#wb-agent-send").classList.add("hidden");
 
+  let acc = "";
   try {
     await streamSse("/api/chat", {
       question: fullQ, target: wbState.activeTarget || null,
@@ -2364,23 +2387,90 @@ $("#wb-agent-form").addEventListener("submit", async (e) => {
     }, (ev, data) => {
       if (ev === "started") state.currentJobId = data.jobId;
       else if (ev === "event") {
-        const txt = data.text || data.content || data.message || "";
-        if (txt) feed.textContent += txt;
-      } else if (ev === "note") feed.textContent += data.text;
+        if (data.error) {
+          const msg = data.error.message || JSON.stringify(data.error);
+          acc += (acc ? "\n" : "") + `Error: ${msg}`;
+          renderBuildLogInto(a, acc);
+        } else if (data.kind === "received" || data.type === "message" || data.type === "summary" || data.type === "text") {
+          const txt = data.text || data.content || data.message || "";
+          if (txt) { acc += (acc ? "\n" : "") + txt; renderBuildLogInto(a, acc); }
+        }
+      } else if (ev === "note") {
+        if (data.text && !data.text.includes("tokens in") && !data.text.startsWith("Matched skills:")) {
+          acc += (acc ? "\n" : "") + data.text;
+          renderBuildLogInto(a, acc);
+        }
+      }
       feed.scrollTop = feed.scrollHeight;
     });
   } catch (err) {
-    feed.textContent += err.name === "AbortError" ? "\n⏹ Cancelled." : `\nError: ${err.message}`;
+    a.textContent = err.name === "AbortError" ? "⏹ Cancelled." : `Error: ${err.message}`;
   } finally {
     state.currentJobId = null;
     $("#wb-console-status").textContent = "Ready ⌄";
     $("#wb-agent-stop").classList.add("hidden");
     $("#wb-agent-send").classList.remove("hidden");
     if (wbState.activeChatPath) {
-      persistChatToServer(wbState.activeChatPath, "workbench", wbState.activeTarget || null, "", feed.textContent);
+      persistChatToServer(wbState.activeChatPath, "workbench", wbState.activeTarget || null, feed.innerHTML, feed.innerText);
     }
   }
 });
+
+// Workbench 4-Column Collapsible Sidebars & Draggable Resizers
+(function initWbLayoutControls() {
+  const col1 = $("#wb-col-1");
+  const col2 = $("#wb-col-2");
+  const col4 = $("#wb-col-4");
+  const res1 = $("#wb-resizer-1");
+  const res2 = $("#wb-resizer-2");
+  const res3 = $("#wb-resizer-3");
+  const exp1 = $("#wb-expand-col1");
+  const exp4 = $("#wb-expand-col4");
+
+  function setCol1Collapsed(collapsed) {
+    if (!col1) return;
+    col1.classList.toggle("collapsed", collapsed);
+    if (res1) res1.classList.toggle("hidden", collapsed);
+    if (exp1) exp1.classList.toggle("hidden", !collapsed);
+  }
+  function setCol4Collapsed(collapsed) {
+    if (!col4) return;
+    col4.classList.toggle("collapsed", collapsed);
+    if (res3) res3.classList.toggle("hidden", collapsed);
+    if (exp4) exp4.classList.toggle("hidden", !collapsed);
+  }
+  $("#wb-collapse-col1")?.addEventListener("click", () => setCol1Collapsed(true));
+  exp1?.addEventListener("click", () => setCol1Collapsed(false));
+  $("#wb-collapse-col4")?.addEventListener("click", () => setCol4Collapsed(true));
+  exp4?.addEventListener("click", () => setCol4Collapsed(false));
+
+  function attachResizer(resEl, targetEl, minW, maxW, invert = false) {
+    if (!resEl || !targetEl) return;
+    resEl.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startW = targetEl.getBoundingClientRect().width;
+      resEl.classList.add("dragging");
+      document.body.style.cursor = "col-resize";
+      const onMove = (ev) => {
+        const delta = ev.clientX - startX;
+        const nextW = Math.max(minW, Math.min(maxW, invert ? startW - delta : startW + delta));
+        targetEl.style.width = `${Math.round(nextW)}px`;
+      };
+      const onUp = () => {
+        resEl.classList.remove("dragging");
+        document.body.style.cursor = "";
+        window.removeEventListener("mousemove", onMove);
+        window.removeEventListener("mouseup", onUp);
+      };
+      window.addEventListener("mousemove", onMove);
+      window.addEventListener("mouseup", onUp);
+    });
+  }
+  attachResizer(res1, col1, 160, 460, false);
+  attachResizer(res2, col2, 240, 680, false);
+  attachResizer(res3, col4, 180, 480, true);
+})();
 
 // Command Palette (Ctrl/Cmd+K)
 async function openCmdPalette() {

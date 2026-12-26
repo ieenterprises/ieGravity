@@ -700,13 +700,16 @@
       </div>
     </aside>
 
-    <!-- Left Dynamic Rail Panel -->
-    <section class="wb-findings-panel">
+    <!-- Column 1: Targets / Symbol / Findings Panel (Collapsible) -->
+    <section id="wb-col-1" class="wb-findings-panel">
       <!-- Targets Panel -->
       <div id="wb-rail-targets" class="wb-rail-pane active">
         <div class="wb-panel-header">
           <span>Targets <span id="wb-targets-count" class="muted-label">0</span></span>
-          <button id="wb-add-target-btn" class="icon-btn small-icon" title="Add target">+</button>
+          <div class="inline-actions" style="gap:4px;">
+            <button id="wb-add-target-btn" class="icon-btn small-icon" title="Add target">+</button>
+            <button id="wb-collapse-col1" class="icon-btn small-icon" title="Collapse Targets panel">‹</button>
+          </div>
         </div>
         <div id="wb-targets-list" class="wb-empty-center">
           <div class="wb-empty-icon">⛁</div>
@@ -752,8 +755,55 @@
       </div>
     </section>
 
-    <!-- Center Split (Top Viewer + Bottom Agent/Jobs/Log Console) -->
-    <section class="wb-center">
+    <button id="wb-expand-col1" type="button" class="wb-edge-expand hidden" title="Expand Targets panel">›</button>
+    <div id="wb-resizer-1" class="wb-resizer" title="Drag to resize"></div>
+
+    <!-- Column 2: Full-Height Agent / Jobs / Log -->
+    <section id="wb-col-2" class="wb-console-col">
+      <div class="wb-console-bar">
+        <div class="wb-console-tabs">
+          <button class="wb-ctab active" data-wb-ctab="agent">🤖 Agent</button>
+          <button class="wb-ctab" data-wb-ctab="jobs">📈 Jobs</button>
+          <button class="wb-ctab" data-wb-ctab="log">&gt;_ Log</button>
+        </div>
+        <span id="wb-console-status" class="wb-console-status">0 findings · Ready ⌄</span>
+      </div>
+
+      <!-- Console Tab: Agent -->
+      <div id="wb-cpane-agent" class="wb-cpane active">
+        <div id="wb-console-feed" class="wb-agent-feed">
+          <div class="setting-desc">Ask the agent anything. If a target is open, it cites evidence for every claim.</div>
+        </div>
+        <form id="wb-agent-form" class="wb-prompt-box unified-chat-box">
+          <textarea id="wb-agent-input" rows="2" placeholder="Ask the agent..."></textarea>
+          <div class="prompt-box-footer">
+            <div class="prompt-footer-left">
+              <button type="button" class="icon-btn small-icon ctx-plus-btn" data-ctx-target="wb-agent-input" title="Add Context">+</button>
+              <span class="prompt-hint">Enter to send · Shift+Enter for a new line</span>
+            </div>
+            <button id="wb-agent-stop" type="button" class="btn-outline small hidden" title="Stop">■ Stop</button>
+            <button id="wb-agent-send" type="submit" class="icon-btn small-icon" title="Send">➤</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Console Tab: Jobs -->
+      <div id="wb-cpane-jobs" class="wb-cpane">
+        <div id="wb-jobs-list" class="wb-console-feed">
+          <div class="setting-desc">No jobs yet. Long tasks show their progress here, and you can cancel them.</div>
+        </div>
+      </div>
+
+      <!-- Console Tab: Log -->
+      <div id="wb-cpane-log" class="wb-cpane">
+        <pre id="wb-log-feed" class="wb-console-feed mono-subtle"></pre>
+      </div>
+    </section>
+
+    <div id="wb-resizer-2" class="wb-resizer" title="Drag to resize Agent & Viewer"></div>
+
+    <!-- Column 3: Full-Height Viewer -->
+    <section id="wb-col-3" class="wb-center">
       <div class="wb-viewer-tabs">
         <button class="wb-vtab active" data-wb-vtab="pseudo">&lt;&gt; Pseudo-C</button>
         <button class="wb-vtab" data-wb-vtab="disasm">⚙ Disassembly</button>
@@ -785,55 +835,18 @@
 
         <pre id="wb-result-pre" class="log-box hidden" style="flex:1;max-height:none;"></pre>
       </div>
-
-      <div class="wb-console">
-        <div class="wb-console-bar">
-          <div class="wb-console-tabs">
-            <button class="wb-ctab active" data-wb-ctab="agent">🤖 Agent</button>
-            <button class="wb-ctab" data-wb-ctab="jobs">📈 Jobs</button>
-            <button class="wb-ctab" data-wb-ctab="log">&gt;_ Log</button>
-          </div>
-          <span id="wb-console-status" class="wb-console-status">0 findings · Ready ⌄</span>
-        </div>
-
-        <!-- Console Tab: Agent -->
-        <div id="wb-cpane-agent" class="wb-cpane active">
-          <div id="wb-console-feed" class="wb-console-feed">
-            <div class="setting-desc">Ask the agent about this target. It cites evidence for every claim.</div>
-          </div>
-          <form id="wb-agent-form" class="wb-prompt-box unified-chat-box">
-            <textarea id="wb-agent-input" rows="2" placeholder="Ask the agent..."></textarea>
-            <div class="prompt-box-footer">
-              <div class="prompt-footer-left">
-                <button type="button" class="icon-btn small-icon ctx-plus-btn" data-ctx-target="wb-agent-input" title="Add Context">+</button>
-                <span class="prompt-hint">Enter to send · Shift+Enter for a new line</span>
-              </div>
-              <button id="wb-agent-stop" type="button" class="btn-outline small hidden" title="Stop">■ Stop</button>
-              <button id="wb-agent-send" type="submit" class="icon-btn small-icon" title="Send">➤</button>
-            </div>
-          </form>
-        </div>
-
-        <!-- Console Tab: Jobs -->
-        <div id="wb-cpane-jobs" class="wb-cpane">
-          <div id="wb-jobs-list" class="wb-console-feed">
-            <div class="setting-desc">No jobs yet. Long tasks show their progress here, and you can cancel them.</div>
-          </div>
-        </div>
-
-        <!-- Console Tab: Log -->
-        <div id="wb-cpane-log" class="wb-cpane">
-          <pre id="wb-log-feed" class="wb-console-feed mono-subtle"></pre>
-        </div>
-      </div>
     </section>
 
-    <!-- Right Inspector Panel -->
-    <aside class="wb-inspector">
+    <div id="wb-resizer-3" class="wb-resizer" title="Drag to resize"></div>
+    <button id="wb-expand-col4" type="button" class="wb-edge-expand wb-edge-right hidden" title="Expand Inspector panel">‹</button>
+
+    <!-- Column 4: Right Inspector Panel (Collapsible) -->
+    <aside id="wb-col-4" class="wb-inspector">
       <div class="wb-inspector-tabs">
         <button class="wb-itab active" data-wb-itab="inspector">🔍 Inspector</button>
         <button class="wb-itab" data-wb-itab="evidence">🛡 Evidence</button>
         <button class="wb-itab" data-wb-itab="unknowns">? Unknowns</button>
+        <button id="wb-collapse-col4" type="button" class="icon-btn small-icon" style="margin-left:auto;" title="Collapse Inspector panel">›</button>
       </div>
 
       <div id="wb-ipane-inspector" class="wb-ipane active">
