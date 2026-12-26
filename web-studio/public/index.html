@@ -615,12 +615,12 @@
             </div>
 
             <div class="proj-side-card proj-card-assets">
-              <div class="proj-card-title">Generated assets</div>
+              <div class="proj-card-title">Local 2D &amp; 3D assets</div>
               <div class="inline-actions mt-6">
                 <label class="switch"><input id="proj-gen-assets" type="checkbox" /><span class="slider"></span></label>
-                <span class="setting-label" style="font-size:13px;">Generate custom pictures and models</span>
+                <span class="setting-label" style="font-size:13px;">Generate custom pictures and 3D models</span>
               </div>
-              <div class="setting-desc mt-6">Made with fal.ai and paid from your account: about $0.65 a 3D model, about $0.15 a picture. Off, the project is built without them.</div>
+              <div class="setting-desc mt-6">Free &amp; local via ComfyUI + FLUX (2D), TRELLIS / Hunyuan3D / TripoSR / Blender (3D), and Three.js worlds ($0 cost). Off, builds without generated media.</div>
             </div>
 
             <div class="proj-side-card proj-card-actions">
@@ -1058,11 +1058,15 @@
 
           <!-- TAB: AI -->
           <div id="stab-ai" class="settings-pane">
-            <div class="section-heading">Game assets</div>
-            <div class="setting-desc mb-8">Lets the builder make realistic 3D models and textures for games, about $0.65 a model, with a $5.00 budget per project.</div>
-            <div class="setting-label mb-6">fal.ai</div>
-            <div class="inline-actions mb-6"><input id="fal-key-input" type="password" placeholder="Paste your fal.ai key" class="flex-1" /><button id="fal-save-btn" class="btn-outline">Save</button></div>
-            <a href="https://fal.ai" target="_blank" rel="noreferrer" class="text-link">Get a key at fal.ai</a>
+            <div class="section-heading">Local 2D &amp; 3D Asset Engines</div>
+            <div class="setting-desc mb-8">Free, open-source local engines for photorealistic 2D images (ComfyUI + FLUX) and organic 3D .glb meshes (TRELLIS, Hunyuan3D-2, TripoSR, Blender) — $0 cost.</div>
+            <div class="inline-actions mb-8" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+              <span id="ai-local-media-status" class="ag-task-status">Checking ComfyUI &amp; Blender…</span>
+              <button type="button" id="ai-open-plugins-media-btn" class="text-link-btn">Open 2D/3D MCP Presets →</button>
+            </div>
+            <div class="setting-label mb-6">ComfyUI Server URL (for FLUX 2D &amp; 3D nodes)</div>
+            <div class="inline-actions mb-6"><input id="comfyui-url-input" type="text" value="http://127.0.0.1:8188" placeholder="http://127.0.0.1:8188" class="flex-1" /><button id="comfyui-save-btn" type="button" class="btn-outline">Save &amp; Test</button></div>
+            <div id="comfyui-status-msg" class="setting-desc mb-6">Runs locally at $0. Enable the toggle in the project panel to use generated media.</div>
 
             <div class="section-heading mt-18">Your brains</div>
             <div id="ai-configured-list" class="ai-configured-list"><div class="setting-desc">No AI is set up yet.</div></div>

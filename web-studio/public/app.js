@@ -658,12 +658,90 @@ $$("[data-chat-mode] .seg-btn, #proj-action-mode .seg-btn").forEach((btn) => {
 });
 $$("[data-open-safety]").forEach((btn) => btn.addEventListener("click", () => openSettings("safety")));
 
-function startMakeProject() {
+async function openHomeChat(reqText) {
+  state.activeProjectPath = null;
+  switchMainView("project");
+  const tp = $("#titlebar-target-pill");
+  tp.textContent = "💬 Chat";
+  tp.classList.remove("hidden");
+  $("#proj-panel-name").textContent = "Chat";
+  $("#proj-panel-status").textContent = "Thinking";
+  $("#proj-panel-status").className = "proj-status-pill working";
+  ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, "Pending", ""));
+  $("#proj-stop-btn").classList.remove("hidden");
+  $("#proj-send-btn").classList.add("hidden");
+
+  const feed = $("#proj-feed");
+  feed.innerHTML = buildUserTurnHtml(reqText);
+  rehydrateProjectFeed(feed);
+
+  const a = document.createElement("div");
+  a.className = "proj-card-msg";
+  a._turnId = "turn-" + Date.now();
+  a.dataset.turnId = a._turnId;
+  a.textContent = "Thinking…";
+  feed.appendChild(a);
+  feed.scrollTop = feed.scrollHeight;
+
+  let acc = "";
+  try {
+    await streamSse("/api/chat", {
+      question: reqText,
+      project: null,
+      backend: state.activeBackend || null,
+      mode: state.settings.inspectionMode,
+    }, (ev, data) => {
+      if (ev === "started") {
+        state.currentJobId = data.jobId;
+      } else if (ev === "event") {
+        if (data.error) {
+          const msg = data.error.message || JSON.stringify(data.error);
+          acc += (acc ? "\n" : "") + `Error: ${msg}`;
+          renderBuildLogInto(a, acc);
+        } else if (data.kind === "received" || data.type === "message" || data.type === "summary" || data.type === "text") {
+          const txt = data.text || data.content || data.message || "";
+          if (txt) { acc += (acc ? "\n" : "") + txt; renderBuildLogInto(a, acc); }
+        }
+      } else if (ev === "note") {
+        if (data.text && !data.text.includes("tokens in") && !data.text.startsWith("Matched skills:")) {
+          acc += (acc ? "\n" : "") + data.text;
+          renderBuildLogInto(a, acc);
+        }
+      }
+      feed.scrollTop = feed.scrollHeight;
+    });
+  } catch (err) {
+    a.textContent = err.name === "AbortError" ? "⏹ Cancelled." : `Error: ${err.message}`;
+  } finally {
+    state.currentJobId = null;
+    $("#proj-stop-btn").classList.add("hidden");
+    $("#proj-send-btn").classList.remove("hidden");
+    $("#proj-panel-status").textContent = "Ready";
+    $("#proj-panel-status").className = "proj-status-pill";
+  }
+}
+
+async function startMakeProject() {
   const reqText = $("#make-prompt").value.trim();
   if (!reqText) return $("#make-prompt").focus();
   let target = "-";
   if (state.recreateKind === "website") target = $("#make-website-url").value.trim() || "-";
   else if (state.attachedFile?.path) target = state.attachedFile.path;
+
+  const makeMode = $('[data-chat-mode="make"] .seg-btn.active')?.dataset.val || "auto";
+  if (makeMode === "ask") {
+    return openHomeChat(reqText);
+  }
+  if (makeMode === "auto" && target === "-") {
+    try {
+      const ir = await fetch("/api/intent", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: reqText }),
+      });
+      const idata = await ir.json();
+      if (idata.conversational) return openHomeChat(reqText);
+    } catch {}
+  }
   openActiveProject(reqText.slice(0, 28), target, reqText);
 }
 
@@ -1115,6 +1193,8 @@ async function openActiveProject(name, target, request, projectFolder = null) {
       rounds: state.settings.rounds,
       backend: state.activeBackend || null,
       buildWith: state.buildWith || "auto",
+      localAssets: Boolean($("#proj-gen-assets")?.checked),
+      comfyuiUrl: localStorage.getItem("iegravity_comfyui_url") || "http://127.0.0.1:8188",
       mode: state.settings.inspectionMode,
       allowRun: !state.settings.askFirst,
     }, (ev, data) => {
@@ -1229,7 +1309,7 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
       isConversational = Boolean(idata.conversational);
     } catch {}
   }
-  const endpoint = (actionMode === "ask" || isConversational || !state.activeProjectPath) ? "/api/chat" : "/api/rebuild";
+  const endpoint = (actionMode === "ask" || isConversational) ? "/api/chat" : "/api/rebuild";
 
   const a = document.createElement("div");
   a.className = "proj-card-msg";
@@ -1261,6 +1341,8 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
         target: "-", request: fullPrompt, projectFolder: state.activeProjectPath,
         rounds: state.settings.rounds, backend: state.activeBackend || null,
         buildWith: state.buildWith || "auto",
+        localAssets: Boolean($("#proj-gen-assets")?.checked),
+        comfyuiUrl: localStorage.getItem("iegravity_comfyui_url") || "http://127.0.0.1:8188",
         mode: state.settings.inspectionMode, allowRun: !state.settings.askFirst,
       }
     : {
@@ -1311,7 +1393,7 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
         const msg = data.error.message || JSON.stringify(data.error);
         acc += (acc ? "\n" : "") + `Error: ${msg}`;
         renderBuildLogInto(a, acc);
-      } else if (data.type === "message" || data.type === "summary" || data.type === "text") {
+      } else if (data.kind === "received" || data.type === "message" || data.type === "summary" || data.type === "text") {
         const txt = data.text || data.content || data.message || "";
         if (txt) { acc += (acc ? "\n" : "") + txt; renderBuildLogInto(a, acc); }
       } else if (data.type === "tool_call" || data.type === "tool_result") {
@@ -2182,7 +2264,7 @@ settingsModal.addEventListener("click", (e) => { if (e.target === settingsModal)
 function switchSettingsTab(tab) {
   $$(".settings-tab").forEach((t) => t.classList.toggle("active", t.dataset.settingsTab === tab));
   $$(".settings-pane").forEach((p) => p.classList.toggle("active", p.id === `stab-${tab}`));
-  if (tab === "ai") loadBackends();
+  if (tab === "ai") { loadBackends(); loadLocalMediaStatus(); }
   if (tab === "engines") loadEngines();
   if (tab === "plugins") loadPlugins();
 }
@@ -2449,18 +2531,46 @@ $$("[data-quick-skill]").forEach((btn) => {
 
 async function loadLocalMediaStatus() {
   const pill = $("#local-media-status-pill");
-  if (!pill) return;
+  const aiPill = $("#ai-local-media-status");
   try {
     const res = await fetch("/api/local-media/status");
     const data = await res.json();
     const comfy = data.comfyui ? "ComfyUI: Running (:8188)" : "ComfyUI: Not running (:8188)";
     const blender = data.blender ? "Blender: Installed" : "Blender: Not found";
-    pill.textContent = `${comfy} · ${blender}`;
-    pill.className = `ag-task-status ${(data.comfyui || data.blender) ? "running" : ""}`;
+    const text = `${comfy} · ${blender}`;
+    const cls = `ag-task-status ${(data.comfyui || data.blender) ? "running" : ""}`;
+    if (pill) { pill.textContent = text; pill.className = cls; }
+    if (aiPill) { aiPill.textContent = text; aiPill.className = cls; }
   } catch {
-    pill.textContent = "Local status unavailable";
+    if (pill) pill.textContent = "Local status unavailable";
+    if (aiPill) aiPill.textContent = "Local status unavailable";
   }
 }
+
+const genAssetsToggle = $("#proj-gen-assets");
+if (genAssetsToggle) {
+  genAssetsToggle.checked = localStorage.getItem("iegravity_local_assets") === "true";
+  genAssetsToggle.addEventListener("change", () => {
+    localStorage.setItem("iegravity_local_assets", genAssetsToggle.checked ? "true" : "false");
+  });
+}
+
+const comfyInput = $("#comfyui-url-input");
+if (comfyInput) {
+  comfyInput.value = localStorage.getItem("iegravity_comfyui_url") || "http://127.0.0.1:8188";
+}
+$("#comfyui-save-btn")?.addEventListener("click", async () => {
+  const url = ($("#comfyui-url-input")?.value || "http://127.0.0.1:8188").trim();
+  localStorage.setItem("iegravity_comfyui_url", url);
+  const msg = $("#comfyui-status-msg");
+  if (msg) msg.textContent = `Saved ${url}. Checking status…`;
+  await loadLocalMediaStatus();
+  const st = $("#ai-local-media-status")?.textContent || "";
+  if (msg) msg.textContent = `Saved ${url} (${st}).`;
+});
+$("#ai-open-plugins-media-btn")?.addEventListener("click", () => {
+  openSettings("plugins");
+});
 
 $$(".local-mcp-preset").forEach((btn) => {
   btn.addEventListener("click", async () => {

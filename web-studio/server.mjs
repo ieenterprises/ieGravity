@@ -522,9 +522,13 @@ function getActiveSkillsContext(userPrompt = "") {
   if (skills.length === 0) return { context: "", picked: [] };
 
   const rawPrompt = String(userPrompt || "").toLowerCase();
+  const hasExplicitMention = /[@/][a-z0-9_-]{2,}/.test(rawPrompt);
+  if (isConversationalIntent(userPrompt) && !hasExplicitMention) {
+    return { context: "", picked: [] };
+  }
   const tokens = rawPrompt
     .split(/[^a-z0-9_-]+/)
-    .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
+    .filter((t) => t.length >= 3 && !STOP_WORDS.has(t));
 
   const NICHE_SKILL_GUARDS = {
     "remotion-to-hyperframes": /\b(remotion|hyperframes|video|lottie|manim|after effects|blender)\b/i,
@@ -1814,7 +1818,7 @@ async function handleApi(req, res, url) {
 
   if (req.method === "POST" && pathname === "/api/rebuild") {
     const body = await readJson(req);
-    const { target, request, backend, buildWith, rounds, projectFolder, mode, allowRun } = body;
+    const { target, request, backend, buildWith, rounds, projectFolder, mode, allowRun, localAssets, comfyuiUrl } = body;
     if (!request || !String(request).trim()) return sendJson(res, 400, { error: "Request description is required" });
 
     const pushUrl = parseGitPushIntent(request);
@@ -2055,7 +2059,10 @@ function resolveFrameworkBuild(buildWith, requestText) {
 }
 
     const { effectiveBuildWith, frameworkHint } = resolveFrameworkBuild(buildWith, finalRequestText);
-    const enrichedRequest = finalRequestText + frameworkHint + (skillCtx ? `\n\n${skillCtx}` : "");
+    const localMediaHint = localAssets
+      ? `\n[Local 2D & 3D Assets Enabled ($0 local)]: Use local ComfyUI (${comfyuiUrl || "http://127.0.0.1:8188"}) / comfy-mcp for photorealistic 2D images, and TRELLIS / Hunyuan3D-2 / TripoSR / Blender MCP for organic 3D .glb meshes, saving generated files into app/public/ with relative paths.`
+      : "";
+    const enrichedRequest = finalRequestText + frameworkHint + localMediaHint + (skillCtx ? `\n\n${skillCtx}` : "");
     const args = [
       ...buildGlobalFlags({ mode, allowRun }),
       "rebuild",
