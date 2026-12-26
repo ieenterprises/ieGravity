@@ -1842,6 +1842,19 @@ async function handleApi(req, res, url) {
         { id: "o3de", name: "O3DE", ready: o3deReady, needs: "Open-source Apache-2.0 AAA 3D engine (no account needed)." }
       );
     }
+    if (info && Array.isArray(info.engines)) {
+      const enginesBase = DATA_DIR ? path.join(DATA_DIR, "engines") : path.join(os.homedir(), ".iegravity", "engines");
+      const rizinLocal = path.join(enginesBase, "rizin", process.platform === "win32" ? "rizin.exe" : "rizin");
+      for (const eng of info.engines) {
+        if (!eng.found && eng.id === "rizin") {
+          if (fs.existsSync("/usr/local/bin/rizin")) eng.found = "/usr/local/bin/rizin";
+          else if (fs.existsSync(rizinLocal)) eng.found = rizinLocal;
+        }
+        if (!eng.found && eng.id === "rtl_433" && fs.existsSync("/usr/bin/rtl_433")) {
+          eng.found = "/usr/bin/rtl_433";
+        }
+      }
+    }
     return sendJson(res, 200, { ok: out.code === 0, data: info });
   }
 
@@ -1873,7 +1886,15 @@ async function handleApi(req, res, url) {
         args = ["-NoProfile", "-Command", `$rel = Invoke-RestMethod 'https://api.github.com/repos/rizinorg/rizin/releases/latest'; $asset = $rel.assets | Where-Object { $_.name -match 'x86_64.*\\.zip$' } | Select-Object -First 1; if (-not $asset) { Write-Error 'No Windows x86_64 zip found'; exit 1 }; $zip = '${rizinDir.replace(/'/g, "''")}\\rizin.zip'; Invoke-WebRequest $asset.browser_download_url -OutFile $zip; Expand-Archive -Path $zip -DestinationPath '${rizinDir.replace(/'/g, "''")}' -Force; Remove-Item $zip -Force; Write-Output 'Installed Rizin to ${rizinDir.replace(/'/g, "''")}'`];
       } else {
         cmd = "bash";
-        args = ["-lc", `set -e; URL=$(curl -fsSL https://api.github.com/repos/rizinorg/rizin/releases/latest | grep -o 'https://[^"]*static-x86_64\\.tar\\.xz' | head -n1); echo "Downloading $URL..."; curl -fsSL -o /tmp/rizin.tar.xz "$URL"; tar -xf /tmp/rizin.tar.xz -C "${rizinDir}" --strip-components=1; rm -f /tmp/rizin.tar.xz; ln -sf "${rizinDir}/bin/rizin" /usr/local/bin/rizin 2>/dev/null || true; echo "Installed Rizin to ${rizinDir}/bin/rizin"`];
+        args = ["-lc", `set -e; URL=$(curl -fsSL https://api.github.com/repos/rizinorg/rizin/releases/latest | grep -o 'https://[^"]*static-x86_64\\.tar\\.xz' | head -n1); echo "Downloading $URL..."; curl -fsSL -o /tmp/rizin.tar.xz "$URL"; rm -rf /tmp/rizin_extract; mkdir -p /tmp/rizin_extract; tar -xf /tmp/rizin.tar.xz -C /tmp/rizin_extract; RZ_BIN=$(find /tmp/rizin_extract -type f -name rizin | head -n1); test -n "$RZ_BIN"; cp "$RZ_BIN" "${rizinDir}/rizin"; chmod +x "${rizinDir}/rizin"; cp "$RZ_BIN" /usr/local/bin/rizin 2>/dev/null || true; chmod +x /usr/local/bin/rizin 2>/dev/null || true; rm -rf /tmp/rizin.tar.xz /tmp/rizin_extract; echo "Installed Rizin to ${rizinDir}/rizin"`];
+      }
+    } else if (engine === "rtl_433") {
+      if (process.platform === "win32") {
+        cmd = "powershell";
+        args = ["-NoProfile", "-Command", "Write-Output 'Install rtl_433 on Windows from https://github.com/merbanan/rtl_433/releases and set its path in Settings -> Engines.'"];
+      } else {
+        cmd = "bash";
+        args = ["-lc", "apt-get update && apt-get install -y --no-install-recommends rtl-433"];
       }
     } else if (engine === "stride") {
       const enginesBase = DATA_DIR ? path.join(DATA_DIR, "engines") : path.join(os.homedir(), ".iegravity", "engines");

@@ -32,6 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     xz-utils \
     chromium \
     blender \
+    rtl-433 \
     libsqlite3-0 \
     postgresql-client \
     && rm -rf /var/lib/apt/lists/*
@@ -40,11 +41,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN RIZIN_URL="$(curl -fsSL https://api.github.com/repos/rizinorg/rizin/releases/latest | grep -o 'https://[^"]*static-x86_64\.tar\.xz' | head -n1)" && \
     if [ -n "$RIZIN_URL" ]; then \
       curl -fsSL -o /tmp/rizin.tar.xz "$RIZIN_URL" && \
-      mkdir -p /opt/rizin && \
-      tar -xf /tmp/rizin.tar.xz -C /opt/rizin --strip-components=1 && \
-      ln -sf /opt/rizin/bin/rizin /usr/local/bin/rizin && \
-      ln -sf /opt/rizin/bin/rz-* /usr/local/bin/ 2>/dev/null || true && \
-      rm -f /tmp/rizin.tar.xz; \
+      rm -rf /tmp/rizin_extract && mkdir -p /tmp/rizin_extract && \
+      tar -xf /tmp/rizin.tar.xz -C /tmp/rizin_extract && \
+      RZ_BIN="$(find /tmp/rizin_extract -type f -name rizin | head -n1)" && \
+      if [ -n "$RZ_BIN" ]; then cp "$RZ_BIN" /usr/local/bin/rizin && chmod +x /usr/local/bin/rizin; fi && \
+      rm -rf /tmp/rizin.tar.xz /tmp/rizin_extract; \
     fi
 
 # Install uv / uvx for MCP plugins (comfy-mcp, trellis-mcp, blender-mcp, etc.)

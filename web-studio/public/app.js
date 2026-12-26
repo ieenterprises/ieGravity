@@ -2702,7 +2702,7 @@ async function loadEngines() {
 
     const list = $("#managed-tools-list");
     list.innerHTML = "";
-    const openSourceInstallable = new Set(["adb", "jadx", "apktool", "rizin", "vineflower", "ilspycmd", "binwalk", "unblob", "tshark", "objdump", "mitmproxy", "gdb", "lldb", "frida"]);
+    const openSourceInstallable = new Set(["adb", "jadx", "apktool", "rizin", "rtl_433", "vineflower", "ilspycmd", "binwalk", "unblob", "tshark", "objdump", "mitmproxy", "gdb", "lldb", "frida"]);
     (info.engines || []).filter((e) => e.id !== "ghidra").forEach((e) => {
       const row = document.createElement("div");
       row.className = "managed-tool-row";
