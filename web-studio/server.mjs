@@ -157,10 +157,13 @@ function readDraftBriefAndPlan(rootDir) {
     }
   }
 
-  // Extract live checklist, plan steps, and person-ask details from transcript.json
+  // Extract live checklist, plan steps, person-ask, command runs, and file lists from transcript.json
   let checklist = [];
   let planSteps = [];
   let personAsk = null;
+  const commandRuns = [];
+  const fileLists = [];
+  const stripAnsi = (s) => String(s || "").replace(/\x1b\[[0-9;]*m/g, "");
   const transcriptPath = path.join(rootDir, "transcript.json");
   if (fs.existsSync(transcriptPath)) {
     const transcript = parseJsonSafe(fs.readFileSync(transcriptPath, "utf8"));
@@ -179,6 +182,27 @@ function readDraftBriefAndPlan(rootDir) {
         for (const blk of turn.blocks) {
           if (blk.type !== "tool_use" || !blk.input) continue;
           const resInfo = blk.id ? toolResults.get(blk.id) : null;
+          if (blk.name === "build_command_run") {
+            const parsedRes = resInfo?.content ? parseJsonSafe(resInfo.content) : null;
+            const r = parsedRes?.result || {};
+            const outParts = [stripAnsi(r.stdout || "").trim(), stripAnsi(r.stderr || "").trim()].filter(Boolean);
+            commandRuns.push({
+              command: blk.input.command || r.command || "",
+              ranIn: r.ran_in || "app/",
+              exitCode: typeof r.exit_code === "number" ? r.exit_code : null,
+              output: outParts.join("\n").slice(0, 2500),
+            });
+            continue;
+          }
+          if (blk.name === "build_files_list") {
+            const parsedRes = resInfo?.content ? parseJsonSafe(resInfo.content) : null;
+            const r = parsedRes?.result || {};
+            fileLists.push({
+              root: r.root || blk.input.path || "app/",
+              entries: Array.isArray(r.entries) ? r.entries.slice(0, 100) : [],
+            });
+            continue;
+          }
           if (resInfo?.isError) continue;
           if (blk.name === "core_brief_write" && !brief) {
             brief = blk.input;
@@ -200,7 +224,7 @@ function readDraftBriefAndPlan(rootDir) {
     }
   }
 
-  if (!brief && !briefText && plan.length === 0 && !planText && checklist.length === 0 && planSteps.length === 0 && !personAsk) {
+  if (!brief && !briefText && plan.length === 0 && !planText && checklist.length === 0 && planSteps.length === 0 && !personAsk && commandRuns.length === 0 && fileLists.length === 0) {
     return null;
   }
   return {
@@ -209,6 +233,8 @@ function readDraftBriefAndPlan(rootDir) {
     planSteps,
     checklist,
     personAsk,
+    commandRuns,
+    fileLists,
     briefText,
     planText,
   };
@@ -374,7 +400,13 @@ const CORE_ENGINEERING_RULES = `[Core Engineering Rules — Antigravity Standard
 - Follow the chosen framework's idiomatic architecture, file structure, and typing conventions; never fall back to toy or placeholder implementations.
 - Build polished, responsive, accessible UIs with consistent spacing, typography, contrast, and semantic HTML/ARIA.
 - Preserve existing unrelated comments and docstrings; never hardcode secrets or bypass security/access checks.
-- Verify your work before finishing: run the project's build/typecheck/lint/tests where applicable and only claim file paths, symbols, or behavior you directly created or verified.`;
+- Verify your work before finishing: run the project's build/typecheck/lint/tests where applicable and only claim file paths, symbols, or behavior you directly created or verified.
+
+[UI/UX Design & Anti-Slop Rules — Studio Standard]
+- NEVER use generic placeholder gray boxes or unverified external image URLs (like random Unsplash links that fail with ORB/404). Use crisp inline SVGs, custom CSS/SVG illustrations, local assets, or data-URI SVGs so every visual loads reliably.
+- Avoid generic "AI slop": no cliché purple-to-blue gradients, no repetitive 3-card cookie-cutter layouts, and no cramped padding.
+- Establish a clear visual hierarchy: expressive display + clean body font pairing, intentional color palette (primary, surface, muted, accent) with WCAG AA+ contrast, and generous whitespace.
+- For React / Next.js projects, prefer Tailwind CSS + clean reusable components (shadcn/ui patterns) + crisp Lucide-style SVG icons and purposeful micro-interactions.`;
 
 const BUILTIN_SKILLS = [
   { id: "core-engineering-rules", source: "built-in", name: "core-engineering-rules", description: "Always-on Antigravity senior software engineering rules for code quality, modular architecture, UI polish, security, and verification.", body: CORE_ENGINEERING_RULES },
@@ -491,15 +523,28 @@ function getActiveSkillsContext(userPrompt = "") {
     .split(/[^a-z0-9_-]+/)
     .filter((t) => t.length >= 2 && !STOP_WORDS.has(t));
 
+  const NICHE_SKILL_GUARDS = {
+    "remotion-to-hyperframes": /\b(remotion|hyperframes|video|lottie|manim|after effects|blender)\b/i,
+    "ui-to-vue": /\b(vue|vant|element plus|ant design vue)\b/i,
+    "investor-materials": /\b(pitch deck|investor|fundraising|one-pager|financial model|accelerator)\b/i,
+  };
+  const DESIGN_BOOST_IDS = new Set(["ui-ux-pro-max", "impeccable", "react-bits", "design-extract", "websites-to-worlds-skills", "theme-factory"]);
+  const isUiPrompt = /\b(website|landing|page|ui|ux|design|store|shop|dashboard|portfolio|app|react|next|tailwind|frontend|3d)\b/i.test(rawPrompt);
+
   const scored = [];
   for (const s of skills) {
     const idLow = s.id.toLowerCase();
+    const guardRe = NICHE_SKILL_GUARDS[idLow];
+    if (guardRe && !guardRe.test(rawPrompt)) continue;
     const nameLow = s.name.toLowerCase();
     const descLow = (s.description || "").toLowerCase();
     let score = 0;
 
     if (rawPrompt.includes(`@${idLow}`) || rawPrompt.includes(`/${idLow}`)) {
       score += 100;
+    }
+    if (isUiPrompt && DESIGN_BOOST_IDS.has(idLow)) {
+      score += 12;
     }
     for (const tok of tokens) {
       const idWords = idLow.split(/[-_]+/);
@@ -759,11 +804,152 @@ const CLI_CANDIDATES = [
   process.env.CLI_PATH,
   process.env.CRAFT_ANYTHING_CLI,
   "/usr/local/bin/craft-anything-cli",
-  "c:\\Users\\hp\\Downloads\\craft-anything-portable\\craft-anything-0.7.0-windows-x64-portable\\craft-anything-cli.exe",
   path.join(__dirname, "..", "craft-anything-main", "target", "release", process.platform === "win32" ? "craft-anything-cli.exe" : "craft-anything-cli"),
   path.join(__dirname, "..", "craft-anything-main", "target", "debug", process.platform === "win32" ? "craft-anything-cli.exe" : "craft-anything-cli"),
+  "c:\\Users\\hp\\Downloads\\craft-anything-portable\\craft-anything-0.7.0-windows-x64-portable\\craft-anything-cli.exe",
   process.platform === "win32" ? "craft-anything-cli.exe" : "craft-anything-cli",
 ].filter(Boolean);
+
+function findHeadlessBrowser() {
+  const candidates = process.platform === "win32"
+    ? [
+        path.join(process.env["ProgramFiles(x86)"] || "C:\\Program Files (x86)", "Microsoft\\Edge\\Application\\msedge.exe"),
+        path.join(process.env.ProgramFiles || "C:\\Program Files", "Microsoft\\Edge\\Application\\msedge.exe"),
+        path.join(process.env.ProgramFiles || "C:\\Program Files", "Google\\Chrome\\Application\\chrome.exe"),
+        path.join(process.env.LocalAppData || "", "Google\\Chrome\\Application\\chrome.exe"),
+      ]
+    : ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser"];
+  return candidates.find((p) => p && fs.existsSync(p)) || null;
+}
+
+async function verifyWebBuildInBrowser(projectDir, logFn) {
+  const browserExe = findHeadlessBrowser();
+  if (!browserExe) return { skipped: true, reason: "No headless browser found" };
+  const serveRoots = [
+    path.join(projectDir, "app", "dist"),
+    path.join(projectDir, "app", "build"),
+    path.join(projectDir, "app", "out"),
+    path.join(projectDir, "app", "public"),
+    path.join(projectDir, "app"),
+  ];
+  const serveRoot = serveRoots.find((d) => fs.existsSync(path.join(d, "index.html")));
+  if (!serveRoot) return { skipped: true, reason: "No index.html to verify" };
+
+  // Start ephemeral static server for the built site
+  const srv = http.createServer((req, res) => {
+    const reqPath = (req.url || "/").split("?")[0];
+    if (reqPath === "/favicon.ico") { res.writeHead(204); res.end(); return; }
+    const rel = reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, "");
+    const target = path.normalize(path.join(serveRoot, rel));
+    if (!target.startsWith(path.normalize(serveRoot)) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+      res.writeHead(404); res.end("Not found"); return;
+    }
+    const ext = path.extname(target).toLowerCase();
+    res.writeHead(200, { "Content-Type": MIME_TYPES[ext] || "application/octet-stream" });
+    fs.createReadStream(target).pipe(res);
+  });
+
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const port = srv.address().port;
+  const targetUrl = `http://127.0.0.1:${port}/index.html`;
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "iegravity-cdp-"));
+  const debugPort = 19222 + Math.floor(Math.random() * 10000);
+
+  const browserProc = spawn(browserExe, [
+    "--headless=new",
+    "--disable-gpu",
+    "--no-sandbox",
+    `--remote-debugging-port=${debugPort}`,
+    `--user-data-dir=${userDataDir}`,
+    "about:blank",
+  ], { windowsHide: true, stdio: "ignore" });
+
+  try {
+    let wsUrl = null;
+    for (let i = 0; i < 25; i++) {
+      await new Promise((r) => setTimeout(r, 200));
+      try {
+        const listRes = await fetch(`http://127.0.0.1:${debugPort}/json/list`);
+        const pages = await listRes.json();
+        const page = pages.find((p) => p.type === "page" && p.webSocketDebuggerUrl);
+        if (page) { wsUrl = page.webSocketDebuggerUrl; break; }
+      } catch {}
+    }
+    if (!wsUrl) return { skipped: true, reason: "CDP connection timeout" };
+
+    const ws = new WebSocket(wsUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve, { once: true });
+      ws.addEventListener("error", reject, { once: true });
+    });
+
+    let msgId = 1;
+    const pending = new Map();
+    const consoleErrors = [];
+    const failedRequests = [];
+    ws.addEventListener("message", (ev) => {
+      const msg = JSON.parse(ev.data);
+      if (msg.id && pending.has(msg.id)) {
+        const { resolve, reject } = pending.get(msg.id);
+        pending.delete(msg.id);
+        if (msg.error) reject(new Error(msg.error.message));
+        else resolve(msg.result);
+      } else if (msg.method === "Runtime.exceptionThrown") {
+        const desc = msg.params?.exceptionDetails?.exception?.description || msg.params?.exceptionDetails?.text || "Runtime error";
+        consoleErrors.push(desc.split("\n")[0]);
+      } else if (msg.method === "Log.entryAdded" && msg.params?.entry?.level === "error") {
+        consoleErrors.push(msg.params.entry.text || "Console error");
+      } else if (msg.method === "Network.loadingFailed") {
+        failedRequests.push(msg.params?.errorText || "Network error");
+      }
+    });
+    const cdp = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = msgId++;
+      pending.set(id, { resolve, reject });
+      ws.send(JSON.stringify({ id, method, params }));
+    });
+
+    await cdp("Page.enable");
+    await cdp("Runtime.enable");
+    await cdp("Log.enable");
+    await cdp("Network.enable");
+    await cdp("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    await cdp("Page.navigate", { url: targetUrl });
+    await new Promise((r) => setTimeout(r, 1500));
+
+    const evalRes = await cdp("Runtime.evaluate", {
+      returnByValue: true,
+      expression: `(() => {
+        const imgs = Array.from(document.querySelectorAll('img'));
+        const brokenImgs = imgs.filter(i => !i.complete || i.naturalWidth === 0).map(i => i.getAttribute('src') || i.alt || 'img');
+        const textLen = (document.body?.innerText || '').trim().length;
+        const overflowX = document.documentElement.scrollWidth > document.documentElement.clientWidth + 2;
+        return { title: document.title, textLen, imgCount: imgs.length, brokenImgs, overflowX };
+      })()`,
+    });
+    ws.close();
+    const dom = evalRes?.result?.value || {};
+    const issues = [];
+    if ((dom.textLen || 0) < 3) issues.push("Page body text is empty (blank render)");
+    if (Array.isArray(dom.brokenImgs) && dom.brokenImgs.length > 0) issues.push(`${dom.brokenImgs.length} broken image(s): ${dom.brokenImgs.slice(0, 3).join(", ")}`);
+    if (dom.overflowX) issues.push("Horizontal layout overflow detected at 1280px");
+    if (consoleErrors.length > 0) issues.push(`${consoleErrors.length} console/runtime error(s): ${consoleErrors[0]}`);
+    if (failedRequests.length > 0) issues.push(`${failedRequests.length} failed network request(s)`);
+
+    if (issues.length === 0) {
+      logFn(`\n[Check] Browser visual check passed (${dom.imgCount || 0} images, 0 console errors, no horizontal overflow).\n`);
+    } else {
+      logFn(`\n[Check] Browser visual check warning: ${issues.join(" | ")}\n`);
+    }
+    return { ok: issues.length === 0, issues, dom, consoleErrors, failedRequests };
+  } catch (err) {
+    return { skipped: true, reason: err.message };
+  } finally {
+    try { browserProc.kill(); } catch {}
+    try { srv.close(); } catch {}
+    try { fs.rmSync(userDataDir, { recursive: true, force: true }); } catch {}
+  }
+}
 
 function findCli() {
   for (const candidate of CLI_CANDIDATES) {
@@ -947,6 +1133,7 @@ async function handleApi(req, res, url) {
       const [strideCmd, o3deCmd] = await Promise.all([hasCmd("stride"), hasCmd("o3de")]);
       const strideReady = strideCmd || fs.existsSync(path.join(enginesBase, "stride"));
       const o3deReady = o3deCmd || fs.existsSync(path.join(enginesBase, "o3de"));
+      info.game_engines = info.game_engines.filter((e) => !/unity|unreal/i.test(String(e.id || "") + " " + String(e.name || "")));
       info.game_engines.push(
         { id: "stride", name: "Stride", ready: strideReady, needs: "Open-source MIT C# 2D/3D engine (no account needed)." },
         { id: "o3de", name: "O3DE", ready: o3deReady, needs: "Open-source Apache-2.0 AAA 3D engine (no account needed)." }
@@ -1807,6 +1994,14 @@ const FRAMEWORK_SPECS = {
     cliStack: "godot",
     hint: "\n[Framework Blueprint: Godot Engine]\nBuild a Godot project in app/ with app/project.godot, scenes (.tscn), and GDScript (.gd) files.",
   },
+  Stride: {
+    cliStack: "Builder's choice",
+    hint: "\n[Framework Blueprint: Stride (C# 2D/3D Game Engine)]\nMANDATORY: Build a Stride C# (.NET) game project in app/ with .csproj, Assets/, and C# Scene/Script classes.",
+  },
+  O3DE: {
+    cliStack: "Builder's choice",
+    hint: "\n[Framework Blueprint: O3DE (Open 3D Engine)]\nMANDATORY: Build an O3DE C++/Lua project in app/ with project.json, CMakeLists.txt, Gem/, and scene/component files.",
+  },
   "Rust (Bevy)": {
     cliStack: "Bevy",
     hint: "\n[Framework Blueprint: Rust + Bevy Engine]\nMANDATORY: Build a Rust Bevy project in app/ with app/Cargo.toml (bevy) and app/src/main.rs.",
@@ -1825,11 +2020,11 @@ function resolveFrameworkBuild(buildWith, requestText) {
     };
   }
   const reqLow = String(requestText || "").toLowerCase();
-  if (/\b(website|landing\s*page|web\s*app|webpage|html|css|portfolio|store|shop|blog|dashboard|site)\b/i.test(reqLow) && !/\b(unity|unreal|godot|stride|o3de)\b/i.test(reqLow)) {
+  if (/\b(website|landing\s*page|web\s*app|webpage|html|css|portfolio|store|shop|blog|dashboard|site)\b/i.test(reqLow) && !/\b(godot|stride|o3de|bevy)\b/i.test(reqLow)) {
     return { effectiveBuildWith: "Plain HTML and CSS", frameworkHint: FRAMEWORK_SPECS["Plain HTML and CSS"].hint };
   }
-  if (/\b(game|snake|tetris|chess|platformer|shooter)\b/i.test(reqLow) && !/\b(unity|unreal)\b/i.test(reqLow)) {
-    const fw = /\bgodot\b/i.test(reqLow) ? "Godot" : "Phaser";
+  if (/\b(game|snake|tetris|chess|platformer|shooter)\b/i.test(reqLow)) {
+    const fw = /\bstride\b/i.test(reqLow) ? "Stride" : (/\bo3de\b/i.test(reqLow) ? "O3DE" : (/\bgodot\b/i.test(reqLow) ? "Godot" : "Phaser"));
     return { effectiveBuildWith: FRAMEWORK_SPECS[fw].cliStack, frameworkHint: FRAMEWORK_SPECS[fw].hint };
   }
   return { effectiveBuildWith: "", frameworkHint: "" };
@@ -1887,7 +2082,7 @@ function resolveFrameworkBuild(buildWith, requestText) {
       trackCliOutput(txt);
       send("log", { stream: "stderr", text: txt });
     });
-    child.on("close", (code) => {
+    child.on("close", async (code) => {
       clearInterval(draftTimer);
       activeJobs.delete(jobId);
       let effectiveCode = code;
@@ -1906,7 +2101,10 @@ function resolveFrameworkBuild(buildWith, requestText) {
         const noProgramNoteSeen = /no built program to start yet/i.test(fullCliOutput);
         if (code !== 0 && buildSucceededSeen && noProgramNoteSeen && hasIndexHtml) {
           effectiveCode = 0;
+          await verifyWebBuildInBrowser(detectedProjectDir, (txt) => send("log", { stream: "stdout", text: txt }));
           send("log", { stream: "stdout", text: "\n[Ready] Ready: static site built and previewable.\n" });
+        } else if (effectiveCode === 0 && hasIndexHtml) {
+          await verifyWebBuildInBrowser(detectedProjectDir, (txt) => send("log", { stream: "stdout", text: txt }));
         }
         try {
           const postSnapshot = captureProjectSnapshot(detectedProjectDir);

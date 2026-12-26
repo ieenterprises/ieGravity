@@ -516,6 +516,8 @@ const FRAMEWORK_SVG = {
   phaser: '<svg viewBox="0 0 24 24" fill="#8B5CF6" aria-hidden="true"><path d="M6 7h12a4 4 0 0 1 3.9 4.9l-1.1 4.6a2.5 2.5 0 0 1-4.3 1.1L14.5 15h-5l-2 2.6a2.5 2.5 0 0 1-4.3-1.1L2.1 11.9A4 4 0 0 1 6 7zm2 3v2H6v2h2v2h2v-2h2v-2h-2v-2H8zm9.5 1.5a1 1 0 1 0 0 2 1 1 0 0 0 0-2zm-2 2a1 1 0 1 0 0 2 1 1 0 0 0 0-2z"/></svg>',
   threejs: '<svg viewBox="0 0 24 24" fill="#000000" aria-hidden="true"><path d="M.38 0a.268.268 0 0 0-.256.332l2.894 11.716a.268.268 0 0 0 .01.04l2.89 11.708a.268.268 0 0 0 .447.128L23.802 7.15a.268.268 0 0 0-.112-.45l-5.784-1.667a.268.268 0 0 0-.123-.035L6.38 1.715a.268.268 0 0 0-.144-.04L.456.01A.268.268 0 0 0 .38 0zm.374.654L5.71 2.08 1.99 5.664zM6.61 2.34l4.864 1.4-3.65 3.515zm-.522.12l1.217 4.926-4.877-1.4zm6.28 1.538l4.878 1.404-3.662 3.53zm-.52.13l1.208 4.9-4.853-1.392zm6.3 1.534l4.947 1.424-3.715 3.574zm-.524.12l1.215 4.926-4.876-1.398zm-15.432.696l4.964 1.424-3.726 3.586zM8.047 8.15l4.877 1.4-3.66 3.527zm-.518.137l1.236 5.017-4.963-1.432zm6.274 1.535l4.965 1.425-3.73 3.586zm-.52.127l1.235 5.012-4.958-1.43zm-9.63 2.438l4.873 1.406-3.656 3.523zm5.854 1.687l4.863 1.403-3.648 3.51zm-.54.04l1.214 4.927-4.875-1.4zm-3.896 4.02l5.037 1.442-3.782 3.638z"/></svg>',
   godot: '<svg viewBox="0 0 24 24" fill="#478CBF" aria-hidden="true"><path d="M9.5598.683c-1.096.244-2.1812.5831-3.1983 1.0951.023.8981.081 1.7582.199 2.6323-.395.253-.81.47-1.178.766-.375.288-.7581.564-1.0971.9011-.6781-.448-1.3962-.869-2.1352-1.2411C1.3532 5.6934.608 6.6186 0 7.6546c.458.7411.936 1.4352 1.4521 2.0942h.014v6.3565c.012 0 .023 0 .035.003l3.8963.376c.204.02.364.184.378.3891l.12 1.7201 3.3994.242.234-1.587c.03-.206.207-.358.415-.358h4.1114c.208 0 .385.152.415.358l.234 1.587 3.3993-.242.12-1.72a.4196.4196 0 01.378-.3891l3.8954-.376c.012 0 .023-.003.035-.003v-.5071h.002V9.7498h.014c.516-.659.994-1.3531 1.4521-2.0942-.608-1.036-1.3541-1.9611-2.1512-2.8192-.739.372-1.4571.793-2.1352 1.2411-.339-.337-.721-.613-1.096-.901-.369-.296-.7841-.5131-1.1781-.7661.117-.8741.175-1.7342.199-2.6323-1.0171-.512-2.1012-.851-3.1983-1.095-.438.736-.838 1.533-1.1871 2.3121-.414-.069-.829-.094-1.2461-.099h-.016c-.417.005-.832.03-1.2461.099-.349-.779-.749-1.576-1.1881-2.3121l.001-.001z"/></svg>',
+  stride: '<svg viewBox="0 0 24 24" fill="#E11D48" aria-hidden="true"><path d="M12 2L3 7v10l9 5 9-5V7l-9-5zm0 2.3L18.5 8 12 11.7 5.5 8 12 4.3zM5 9.6l6 3.4v6.7l-6-3.4V9.6zm8 10.1V13l6-3.4v6.7l-6 3.4z"/></svg>',
+  o3de: '<svg viewBox="0 0 24 24" fill="#0EA5E9" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 4a6 6 0 1 1-6 6 6 6 0 0 1 6-6zm0 2.5A3.5 3.5 0 1 0 15.5 12 3.5 3.5 0 0 0 12 8.5z"/></svg>',
 };
 
 const FRAMEWORK_OPTIONS = [
@@ -542,6 +544,8 @@ const FRAMEWORK_OPTIONS = [
   { group: "Games & 3D", value: "Phaser", label: "Phaser (2D Web Game)", icon: "phaser" },
   { group: "Games & 3D", value: "Three.js", label: "Three.js (3D Web)", icon: "threejs" },
   { group: "Games & 3D", value: "Godot", label: "Godot", icon: "godot" },
+  { group: "Games & 3D", value: "Stride", label: "Stride (C# 2D/3D Engine)", icon: "stride" },
+  { group: "Games & 3D", value: "O3DE", label: "O3DE (Open 3D Engine)", icon: "o3de" },
   { group: "Games & 3D", value: "Rust (Bevy)", label: "Rust (Bevy Engine)", icon: "rust" },
 ];
 
@@ -569,6 +573,8 @@ const FRAMEWORK_DESCRIPTIONS = {
   Phaser: "Phaser 2D web game: app/index.html, Phaser 3 scenes & game loop.",
   "Three.js": "Three.js 3D web app: app/package.json or app/index.html with WebGL scene.",
   Godot: "Godot Engine project: app/project.godot + GDScript scenes.",
+  Stride: "Stride Engine (C#): app/*.csproj, Assets/, and C# Scene/Script classes.",
+  O3DE: "O3DE (Open 3D Engine): app/project.json, CMakeLists.txt, and Gem/ scenes.",
   "Rust (Bevy)": "Rust + Bevy Engine: app/Cargo.toml, app/src/main.rs.",
 };
 
@@ -1542,10 +1548,10 @@ $("#look-game-pick-btn").addEventListener("click", async () => {
   const data = await res.json();
   const result = data.data?.result || data.data || {};
   const text = JSON.stringify(result, null, 2);
-  if (text.includes("Unity") || text.includes("Unreal") || text.includes("Godot")) {
+  if (text.includes("Stride") || text.includes("O3DE") || text.includes("Godot")) {
     box.innerHTML = `<div class="re-banner"><span class="re-pill seen">Found game files</span></div><pre class="log-box">${escapeHtml(text)}</pre>`;
   } else {
-    box.innerHTML = `<div class="wb-empty-center wide-empty"><div class="wb-empty-icon">📦</div><div class="wb-empty-title">No game files here</div><div class="wb-empty-desc">No Unreal or Unity archives were found. Pick the folder the game is installed in.</div></div>`;
+    box.innerHTML = `<div class="wb-empty-center wide-empty"><div class="wb-empty-icon">📦</div><div class="wb-empty-title">No game files here</div><div class="wb-empty-desc">No Stride, O3DE, or Godot game archives were found. Pick the folder the game is installed in.</div></div>`;
   }
 });
 
@@ -3724,6 +3730,8 @@ function renderBuildLogInto(container, rawText, opts = {}) {
     </div>
   ` : "";
 
+  let cmdRunCursor = 0;
+  let fileListCursor = 0;
   const latestStepTitle = stepBlocks.length > 0 ? stepBlocks[stepBlocks.length - 1].info.title : (opts.running ? "Working…" : "Worked");
   const workedHtml = (stepBlocks.length > 0 || opts.running) ? `
     <details class="ag-worked-details"${workedWasOpen ? " open" : ""}>
@@ -3735,7 +3743,7 @@ function renderBuildLogInto(container, rawText, opts = {}) {
       <div class="ag-worked-steps-wrap">
         ${stepBlocks.map((b) => {
           const isOpen = openSet.has(b.idx) ? " open" : "";
-          const titleHtml = linkifyFilePaths(escapeHtml(b.info.title));
+          let displayTitle = b.info.title;
           let detailText = b.info.raw;
           const draft = opts.draft;
           if (draft) {
@@ -3776,8 +3784,26 @@ function renderBuildLogInto(container, rawText, opts = {}) {
               }
               if (pa.note) lines.push(`Resolution: ${pa.note}`);
               if (lines.length > 0) detailText = lines.join("\n\n");
+            } else if (b.info.title === "Build command run" && Array.isArray(draft.commandRuns)) {
+              const cr = draft.commandRuns[cmdRunCursor++];
+              if (cr) {
+                if (cr.command) displayTitle = `Build command run: ${cr.command}`;
+                const exitLabel = cr.exitCode === null ? "running" : `exit ${cr.exitCode}`;
+                detailText = `$ ${cr.command || ""}\n(${cr.ranIn || "app/"} · ${exitLabel})${cr.output ? `\n\n${cr.output}` : ""}`;
+              }
+            } else if (b.info.raw.toLowerCase().startsWith("build files list") && Array.isArray(draft.fileLists)) {
+              const fl = draft.fileLists[fileListCursor++];
+              if (fl) {
+                const items = fl.entries.map((e) => {
+                  const p = typeof e === "string" ? e : (e.path || e.name || "");
+                  const sz = typeof e === "object" && e.bytes != null ? ` (${e.bytes} bytes)` : "";
+                  return `- ${p}${sz}`;
+                });
+                detailText = `Folder: ${fl.root} (${fl.entries.length} items)\n${items.join("\n")}`;
+              }
             }
           }
+          const titleHtml = linkifyFilePaths(escapeHtml(displayTitle));
           return `
             <details class="ag-step-card" data-step-idx="${b.idx}"${isOpen}>
               <summary>
