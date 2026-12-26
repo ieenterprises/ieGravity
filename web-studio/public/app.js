@@ -358,11 +358,17 @@ async function loadProjects() {
       btn.title = p.path;
       const iconSvg = pinnedSet.has(p.path)
         ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><line x1="12" y1="17" x2="12" y2="22"/><path d="M5 17h14v-1.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V6h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1v4.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24Z"/></svg>'
+        : p.sessionKind === "workbench"
+        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>'
+        : p.sessionKind === "chat"
+        ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>'
         : '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
       btn.innerHTML = `${iconSvg}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(p.name)}</span>`;
-      btn.addEventListener("click", () => {
-        if (p.hasCraftJson || localStorage.getItem(`iegravity_proj_${p.path}`)) {
-          openExistingProjectView(p);
+      btn.addEventListener("click", async () => {
+        if (p.sessionKind === "workbench") {
+          await openExistingWorkbenchChat(p);
+        } else if (p.hasCraftJson || p.hasChatHistory || localStorage.getItem(`iegravity_proj_${p.path}`)) {
+          await openExistingProjectView(p);
         } else {
           state.workFolder = p.path;
           state.activeProjectPath = p.path;
@@ -672,13 +678,66 @@ $$("[data-chat-mode] .seg-btn, #proj-action-mode .seg-btn").forEach((btn) => {
 });
 $$("[data-open-safety]").forEach((btn) => btn.addEventListener("click", () => openSettings("safety")));
 
-async function openHomeChat(reqText) {
-  state.activeProjectPath = null;
+async function classifyUserPrompt(text, target = "") {
+  try {
+    const ir = await fetch("/api/intent", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, target }),
+    });
+    return await ir.json();
+  } catch {
+    return { intent: "build", conversational: false, url: null };
+  }
+}
+
+function openPreviewUrlInBrowser(url) {
+  if (!url) return false;
+  window.open(url, "_blank", "noopener");
+  return true;
+}
+
+async function persistChatToServer(projPath, sessionKind, target, html, textFeed) {
+  if (!projPath) return;
+  try {
+    if (html) localStorage.setItem(`iegravity_proj_${projPath}`, html);
+    await fetch("/api/projects/save-chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: projPath, sessionKind, target, html, textFeed }),
+    });
+  } catch {}
+}
+
+async function openExistingWorkbenchChat(p) {
+  openWorkbench();
+  wbState.activeChatPath = p.path;
+  if (p.target) {
+    openWbTargetPath(p.target).catch(() => {});
+  }
+  const feed = $("#wb-console-feed");
+  try {
+    const res = await fetch(`/api/projects/load-chat?path=${encodeURIComponent(p.path)}`);
+    const out = await res.json();
+    if (out.ok && out.data?.textFeed !== undefined) {
+      feed.textContent = out.data.textFeed;
+    } else {
+      feed.textContent = `Restored Workbench session: ${p.name}\n`;
+    }
+  } catch {
+    feed.textContent = `Restored Workbench session: ${p.name}\n`;
+  }
+  feed.scrollTop = feed.scrollHeight;
+}
+
+async function openHomeChat(reqText, ctx = {}) {
+  state.activeProjectPath = ctx.projectFolder || null;
   switchMainView("project");
   const tp = $("#titlebar-target-pill");
-  tp.textContent = "💬 Chat";
+  const initialTitle = ctx.projectFolder ? ctx.projectFolder.split(/[\\/]/).pop() : (reqText.slice(0, 28) || "Chat");
+  tp.textContent = `💬 ${initialTitle}`;
   tp.classList.remove("hidden");
-  $("#proj-panel-name").textContent = "Chat";
+  $("#proj-panel-name").textContent = initialTitle;
   $("#proj-panel-status").textContent = "Thinking";
   $("#proj-panel-status").className = "proj-status-pill working";
   ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, "Pending", ""));
@@ -689,6 +748,28 @@ async function openHomeChat(reqText) {
   feed.innerHTML = buildUserTurnHtml(reqText);
   rehydrateProjectFeed(feed);
 
+  // Immediately create a persistent chat project in the sidebar
+  try {
+    const er = await fetch("/api/projects/ensure-chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: reqText,
+        sessionKind: "chat",
+        target: ctx.target && ctx.target !== "-" ? ctx.target : null,
+        projectFolder: ctx.projectFolder || null,
+      }),
+    });
+    const edata = await er.json();
+    if (edata.ok && edata.path) {
+      state.activeProjectPath = edata.path;
+      $("#proj-panel-name").textContent = edata.name;
+      tp.textContent = `💬 ${edata.name}`;
+      await persistChatToServer(edata.path, "chat", edata.target, feed.innerHTML, "");
+      loadProjects();
+    }
+  } catch {}
+
   const a = document.createElement("div");
   a.className = "proj-card-msg";
   a._turnId = "turn-" + Date.now();
@@ -697,11 +778,17 @@ async function openHomeChat(reqText) {
   feed.appendChild(a);
   feed.scrollTop = feed.scrollHeight;
 
+  const ctxPrefix = [];
+  if (ctx.kind && ctx.kind !== "fresh") ctxPrefix.push(`[Selected category: ${ctx.kind}]`);
+  if (ctx.buildWith && ctx.buildWith !== "auto") ctxPrefix.push(`[Selected framework: ${ctx.buildWith}]`);
+  const questionPayload = ctxPrefix.length ? `${ctxPrefix.join(" ")}\n${reqText}` : reqText;
+
   let acc = "";
   try {
     await streamSse("/api/chat", {
-      question: reqText,
-      project: null,
+      question: questionPayload,
+      project: ctx.projectFolder || null,
+      target: ctx.target && ctx.target !== "-" ? ctx.target : null,
       backend: state.activeBackend || null,
       mode: state.settings.inspectionMode,
     }, (ev, data) => {
@@ -732,44 +819,67 @@ async function openHomeChat(reqText) {
     $("#proj-send-btn").classList.remove("hidden");
     $("#proj-panel-status").textContent = "Ready";
     $("#proj-panel-status").className = "proj-status-pill";
+    if (state.activeProjectPath) {
+      persistChatToServer(state.activeProjectPath, "chat", ctx.target && ctx.target !== "-" ? ctx.target : null, feed.innerHTML, "");
+    }
   }
 }
 
 async function startMakeProject() {
   const reqText = $("#make-prompt").value.trim();
-  if (!reqText) return $("#make-prompt").focus();
+  const atts = typeof takePendingAttachments === "function" ? takePendingAttachments("make-prompt") : [];
+  if (!reqText && atts.length === 0) return $("#make-prompt").focus();
+  const fullPrompt = buildPromptWithAttachments(reqText, atts);
+
   let target = "-";
   if (state.recreateKind === "website") target = $("#make-website-url").value.trim() || "-";
   else if (state.attachedFile?.path) target = state.attachedFile.path;
 
   const makeMode = $('[data-chat-mode="make"] .seg-btn.active')?.dataset.val || "auto";
   if (makeMode === "ask") {
-    return openHomeChat(reqText);
+    return openHomeChat(fullPrompt, { target, kind: state.recreateKind, buildWith: state.buildWith });
   }
-  if (makeMode === "auto" && target === "-") {
-    try {
-      const ir = await fetch("/api/intent", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: reqText }),
-      });
-      const idata = await ir.json();
-      if (idata.conversational) return openHomeChat(reqText);
-    } catch {}
+  if (makeMode === "auto") {
+    const idata = await classifyUserPrompt(reqText, target !== "-" ? target : "");
+    if (idata.intent === "preview_url" && idata.url) {
+      openPreviewUrlInBrowser(idata.url);
+      return;
+    }
+    if (idata.conversational) {
+      return openHomeChat(fullPrompt, { target, kind: state.recreateKind, buildWith: state.buildWith });
+    }
   }
-  let effectiveReq = reqText;
+  let effectiveReq = fullPrompt;
   if (state.recreateKind === "video" && !/\b(video|reel|remotion|animation)\b/i.test(reqText)) {
-    effectiveReq = `[Create an animated video / reel] ${reqText}`;
+    effectiveReq = `[Create an animated video / reel] ${fullPrompt}`;
   } else if (state.recreateKind === "automation" && !/\b(automat|cron|schedule|workflow|script)\b/i.test(reqText)) {
-    effectiveReq = `[Create a scheduled automation / workflow] ${reqText}`;
+    effectiveReq = `[Create a scheduled automation / workflow] ${fullPrompt}`;
   }
-  openActiveProject(reqText.slice(0, 28), target, effectiveReq);
+  openActiveProject((reqText || "Project").slice(0, 28), target, effectiveReq);
 }
 
-function startWorkProject() {
+async function startWorkProject() {
   const reqText = $("#work-prompt").value.trim();
-  if (!reqText) return $("#work-prompt").focus();
-  const projName = state.workFolder ? state.workFolder.split(/[\\/]/).pop() : reqText.slice(0, 28);
-  openActiveProject(projName, "-", reqText, state.workFolder || null);
+  const atts = typeof takePendingAttachments === "function" ? takePendingAttachments("work-prompt") : [];
+  if (!reqText && atts.length === 0) return $("#work-prompt").focus();
+  const fullPrompt = buildPromptWithAttachments(reqText, atts);
+
+  const workMode = $('[data-chat-mode="work"] .seg-btn.active')?.dataset.val || "auto";
+  if (workMode === "ask") {
+    return openHomeChat(fullPrompt, { projectFolder: state.workFolder || null });
+  }
+  if (workMode === "auto") {
+    const idata = await classifyUserPrompt(reqText, state.workFolder || "");
+    if (idata.intent === "preview_url" && idata.url) {
+      openPreviewUrlInBrowser(idata.url);
+      return;
+    }
+    if (idata.conversational) {
+      return openHomeChat(fullPrompt, { projectFolder: state.workFolder || null });
+    }
+  }
+  const projName = state.workFolder ? state.workFolder.split(/[\\/]/).pop() : (reqText || "Project").slice(0, 28);
+  openActiveProject(projName, "-", fullPrompt, state.workFolder || null);
 }
 
 $("#make-send-icon-btn")?.addEventListener("click", startMakeProject);
@@ -1141,21 +1251,28 @@ function saveProjectFeed(projectPath) {
   if (feed) localStorage.setItem(`iegravity_proj_${projectPath}`, feed.innerHTML);
 }
 
-function openExistingProjectView(p) {
+async function openExistingProjectView(p) {
   state.activeProjectPath = p.path;
   state.workFolder = p.path;
   updatePinButtonUi(p.path);
   switchMainView("project");
   const tp = $("#titlebar-target-pill");
-  tp.textContent = `🧩 ${p.name}`;
+  tp.textContent = p.sessionKind === "chat" ? `💬 ${p.name}` : `🧩 ${p.name}`;
   tp.classList.remove("hidden");
   $("#proj-panel-name").textContent = p.name;
   $("#proj-panel-status").textContent = p.status || "Ready";
   $("#proj-panel-status").className = "proj-status-pill";
-  ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, "Done", "done"));
+  ["study", "build", "check", "ready"].forEach((s) => setProjectStep(s, p.sessionKind === "chat" ? "Pending" : "Done", p.sessionKind === "chat" ? "" : "done"));
 
   const feed = $("#proj-feed");
-  const saved = localStorage.getItem(`iegravity_proj_${p.path}`);
+  let saved = localStorage.getItem(`iegravity_proj_${p.path}`);
+  if (!saved && p.hasChatHistory) {
+    try {
+      const r = await fetch(`/api/projects/load-chat?path=${encodeURIComponent(p.path)}`);
+      const out = await r.json();
+      if (out.ok && out.data?.html) saved = out.data.html;
+    } catch {}
+  }
   if (saved) {
     feed.innerHTML = saved;
     rehydrateProjectFeed(feed);
@@ -1319,14 +1436,17 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
   const actionMode = $("#proj-action-mode .seg-btn.active")?.dataset.val || "auto";
   let isConversational = false;
   if (actionMode === "auto") {
-    try {
-      const ir = await fetch("/api/intent", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: fullPrompt }),
-      });
-      const idata = await ir.json();
-      isConversational = Boolean(idata.conversational);
-    } catch {}
+    const idata = await classifyUserPrompt(q, state.activeProjectPath || "");
+    if (idata.intent === "preview_url" && idata.url) {
+      openPreviewUrlInBrowser(idata.url);
+      const a = document.createElement("div");
+      a.className = "proj-card-msg";
+      a.textContent = `Opened preview for ${idata.url}`;
+      feed.appendChild(a);
+      feed.scrollTop = feed.scrollHeight;
+      return;
+    }
+    isConversational = Boolean(idata.conversational);
   }
   const endpoint = (actionMode === "ask" || isConversational) ? "/api/chat" : "/api/rebuild";
 
@@ -1364,7 +1484,7 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
         mode: state.settings.inspectionMode, allowRun: !state.settings.askFirst,
       }
     : {
-        question: fullPrompt, project: isConversational ? null : (state.activeProjectPath || null),
+        question: fullPrompt, project: state.activeProjectPath || null,
         backend: state.activeBackend || null, mode: state.settings.inspectionMode,
       };
 
@@ -1452,6 +1572,9 @@ $("#proj-chat-form").addEventListener("submit", async (e) => {
   $("#proj-stop-btn").classList.add("hidden");
   $("#proj-send-btn").classList.remove("hidden");
   saveProjectFeed(state.activeProjectPath);
+  if (state.activeProjectPath) {
+    persistChatToServer(state.activeProjectPath, endpoint === "/api/rebuild" ? "project" : "chat", null, feed.innerHTML, "");
+  }
 });
 
 // Work on my project
@@ -1591,12 +1714,25 @@ $("#look-modal-open-btn").addEventListener("click", () => {
 
 // Study chat & Try asking
 async function askLookStudy(q) {
-  if (!q.trim()) return;
+  const atts = typeof takePendingAttachments === "function" ? takePendingAttachments("look-study-input") : [];
+  if (!q.trim() && atts.length === 0) return;
+  const fullQ = buildPromptWithAttachments(q, atts);
   const feed = $("#look-study-feed");
   const u = document.createElement("div");
   u.className = "proj-bubble-user";
   u.textContent = q;
   feed.appendChild(u);
+
+  const idata = await classifyUserPrompt(q, lookActiveTarget || "");
+  if (idata.intent === "preview_url" && idata.url) {
+    openPreviewUrlInBrowser(idata.url);
+    const a = document.createElement("div");
+    a.className = "proj-card-msg";
+    a.textContent = `Opened preview for ${idata.url}`;
+    feed.appendChild(a);
+    feed.scrollTop = feed.scrollHeight;
+    return;
+  }
 
   const a = document.createElement("div");
   a.className = "proj-card-msg";
@@ -1606,7 +1742,7 @@ async function askLookStudy(q) {
 
   let acc = "";
   await streamSse("/api/chat", {
-    question: q, target: lookActiveTarget,
+    question: fullQ, target: lookActiveTarget || null,
     backend: state.activeBackend || null, mode: "deep",
     beginner: $("#look-explain-new").checked,
   }, (ev, data) => {
@@ -2181,17 +2317,49 @@ $("#wb-agent-input").addEventListener("keydown", (e) => {
 $("#wb-agent-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const q = $("#wb-agent-input").value.trim();
-  if (!q) return;
+  const atts = typeof takePendingAttachments === "function" ? takePendingAttachments("wb-agent-input") : [];
+  if (!q && atts.length === 0) return;
+  const fullQ = buildPromptWithAttachments(q, atts);
   $("#wb-agent-input").value = "";
   const feed = $("#wb-console-feed");
-  feed.textContent += `\nYou: ${q}\nCraft Anything: `;
+  feed.textContent += `\nYou: ${q}\nieGravity: `;
+
+  if (!wbState.activeChatPath) {
+    try {
+      const er = await fetch("/api/projects/ensure-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: `wb-${q}`,
+          sessionKind: "workbench",
+          target: wbState.activeTarget || null,
+        }),
+      });
+      const edata = await er.json();
+      if (edata.ok && edata.path) {
+        wbState.activeChatPath = edata.path;
+        persistChatToServer(wbState.activeChatPath, "workbench", wbState.activeTarget || null, "", feed.textContent);
+        loadProjects();
+      }
+    } catch {}
+  }
+
+  const idata = await classifyUserPrompt(q, wbState.activeTarget || "");
+  if (idata.intent === "preview_url" && idata.url) {
+    openPreviewUrlInBrowser(idata.url);
+    feed.textContent += `Opened preview for ${idata.url}\n`;
+    feed.scrollTop = feed.scrollHeight;
+    if (wbState.activeChatPath) persistChatToServer(wbState.activeChatPath, "workbench", wbState.activeTarget || null, "", feed.textContent);
+    return;
+  }
+
   $("#wb-console-status").textContent = "Running…";
   $("#wb-agent-stop").classList.remove("hidden");
   $("#wb-agent-send").classList.add("hidden");
 
   try {
     await streamSse("/api/chat", {
-      question: q, target: wbState.activeTarget || null,
+      question: fullQ, target: wbState.activeTarget || null,
       backend: state.activeBackend || null, mode: state.settings.inspectionMode, beginner: false,
     }, (ev, data) => {
       if (ev === "started") state.currentJobId = data.jobId;
@@ -2208,6 +2376,9 @@ $("#wb-agent-form").addEventListener("submit", async (e) => {
     $("#wb-console-status").textContent = "Ready ⌄";
     $("#wb-agent-stop").classList.add("hidden");
     $("#wb-agent-send").classList.remove("hidden");
+    if (wbState.activeChatPath) {
+      persistChatToServer(wbState.activeChatPath, "workbench", wbState.activeTarget || null, "", feed.textContent);
+    }
   }
 });
 

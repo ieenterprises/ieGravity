@@ -261,17 +261,34 @@ function readDraftBriefAndPlan(rootDir) {
   };
 }
 
-function isConversationalIntent(text) {
-  const clean = String(text || "").trim().toLowerCase();
-  if (!clean) return true;
-  if (/\[attached image:|\[attached file:|\[url:/i.test(clean)) return false;
+function classifyPromptIntent(text, target = "") {
+  const raw = String(text || "");
+  // Strip attachment/context tags so attached files/URLs/folders never force a rebuild
+  const stripped = raw.replace(/\[(?:Attached (?:image|file|context|project folder)|URL):[^\]]*\]/gi, " ").trim();
+  const clean = stripped.toLowerCase();
+  if (!clean) return { intent: "chat", conversational: true, url: null };
+
+  const urlMatch = stripped.match(/https?:\/\/[^\s"'<>]+/i) || String(target || "").match(/https?:\/\/[^\s"'<>]+/i);
+  const foundUrl = urlMatch ? urlMatch[0] : null;
+  const buildVerbs = /\b(add|create|build|make|change|update|edit|fix|remove|delete|replace|install|put|set|style|redesign|implement|write|generate|modify|rename|move|revert|apply|clone|recreate)\b/i;
+
+  if (foundUrl && /\b(open|preview|visit|show\s+me|launch|browse|load|view)\b/i.test(clean) && !buildVerbs.test(clean)) {
+    return { intent: "preview_url", conversational: true, url: foundUrl };
+  }
+
   const greetingRe = /^(hi|hello|hey|yo|sup|good\s+(morning|afternoon|evening)|thanks|thank\s+you|ok|okay|cool|nice|great)[!?. ]*$/i;
-  if (greetingRe.test(clean)) return true;
-  const buildVerbs = /\b(add|create|build|make|change|update|edit|fix|remove|delete|replace|install|put|set|style|redesign|implement|write|generate|modify|rename|move|revert|apply)\b/i;
-  if (buildVerbs.test(clean)) return false;
-  const questionStart = /^(what|why|how|who|when|where|which|is|are|can|could|would|do|does|did|explain|tell me)\b/i;
-  if (questionStart.test(clean) || clean.endsWith("?")) return true;
-  return false;
+  if (greetingRe.test(clean)) return { intent: "chat", conversational: true, url: foundUrl };
+
+  if (buildVerbs.test(clean)) return { intent: "build", conversational: false, url: foundUrl };
+
+  const questionStart = /^(what|why|how|who|when|where|which|is|are|can|could|would|do|does|did|explain|tell me|describe|summarize|inspect|analyze|analyse|check|read|list|review|audit|compare)\b/i;
+  if (questionStart.test(clean) || clean.endsWith("?")) return { intent: "chat", conversational: true, url: foundUrl };
+
+  return { intent: "build", conversational: false, url: foundUrl };
+}
+
+function isConversationalIntent(text) {
+  return classifyPromptIntent(text).intent !== "build";
 }
 
 function serializeBgTask(t) {
@@ -1472,21 +1489,98 @@ async function handleApi(req, res, url) {
         if (seen.has(full)) continue;
         seen.add(full);
         const craftJsonPath = path.join(full, "craft.json");
+        const chatJsonPath = path.join(full, ".iegravity-chat.json");
         let meta = {};
         if (fs.existsSync(craftJsonPath)) {
           meta = parseJsonSafe(fs.readFileSync(craftJsonPath, "utf8")) || {};
         }
+        let chatMeta = {};
+        if (fs.existsSync(chatJsonPath)) {
+          chatMeta = parseJsonSafe(fs.readFileSync(chatJsonPath, "utf8")) || {};
+        }
+        let mtimeMs = 0;
+        try { mtimeMs = fs.statSync(full).mtimeMs; } catch {}
         projects.push({
           name: ent.name,
           path: full,
-          target: meta.target || null,
+          target: meta.target || chatMeta.target || null,
           request: meta.request || null,
-          status: meta.status || null,
+          status: meta.status || (chatMeta.sessionKind ? "Chat" : null),
+          sessionKind: meta.sessionKind || chatMeta.sessionKind || null,
           hasCraftJson: fs.existsSync(craftJsonPath),
+          hasChatHistory: fs.existsSync(chatJsonPath),
+          updatedAt: meta.updatedAt || chatMeta.updatedAt || mtimeMs,
         });
       }
     }
+    projects.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
     return sendJson(res, 200, { projectsDir: defaultDir, projects });
+  }
+
+  if (req.method === "POST" && pathname === "/api/projects/ensure-chat") {
+    const body = await readJson(req);
+    const { title = "New Chat", sessionKind = "chat", target = null, projectFolder = null } = body;
+    const settingsOut = await runCli(["settings-show", "--json"]).catch(() => ({ stdout: "{}" }));
+    const settings = parseJsonSafe(settingsOut.stdout)?.result?.settings || {};
+    const defaultDir = settings.projects_dir || DEFAULT_PROJECTS_DIR;
+    fs.mkdirSync(defaultDir, { recursive: true });
+
+    let dirPath = projectFolder && fs.existsSync(projectFolder) ? String(projectFolder) : "";
+    let name = dirPath ? path.basename(dirPath) : "";
+    if (!dirPath) {
+      const slugBase = String(title || "chat")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+        .slice(0, 32) || "chat";
+      let candidate = path.join(defaultDir, slugBase);
+      if (fs.existsSync(candidate)) {
+        candidate = path.join(defaultDir, `${slugBase}-${Date.now().toString(36).slice(-4)}`);
+      }
+      fs.mkdirSync(candidate, { recursive: true });
+      dirPath = candidate;
+      name = path.basename(candidate);
+    }
+
+    const craftJsonPath = path.join(dirPath, "craft.json");
+    const existing = fs.existsSync(craftJsonPath) ? (parseJsonSafe(fs.readFileSync(craftJsonPath, "utf8")) || {}) : {};
+    const nextMeta = {
+      ...existing,
+      name: existing.name || name,
+      sessionKind: existing.sessionKind || sessionKind,
+      target: existing.target || target || null,
+      status: existing.status || (sessionKind === "workbench" ? "Workbench" : "Chat"),
+      updatedAt: Date.now(),
+    };
+    fs.writeFileSync(craftJsonPath, JSON.stringify(nextMeta, null, 2));
+    return sendJson(res, 200, { ok: true, name, path: dirPath, sessionKind: nextMeta.sessionKind, target: nextMeta.target });
+  }
+
+  if (req.method === "POST" && pathname === "/api/projects/save-chat") {
+    const body = await readJson(req);
+    const { path: projPath, sessionKind = "chat", target = null, html = "", textFeed = "" } = body;
+    if (!projPath || !fs.existsSync(projPath)) return sendJson(res, 400, { ok: false, error: "Project path not found" });
+    const chatJsonPath = path.join(projPath, ".iegravity-chat.json");
+    const payload = { sessionKind, target, html, textFeed, updatedAt: Date.now() };
+    fs.writeFileSync(chatJsonPath, JSON.stringify(payload, null, 2));
+    const craftJsonPath = path.join(projPath, "craft.json");
+    if (fs.existsSync(craftJsonPath)) {
+      const meta = parseJsonSafe(fs.readFileSync(craftJsonPath, "utf8")) || {};
+      meta.updatedAt = payload.updatedAt;
+      if (!meta.sessionKind) meta.sessionKind = sessionKind;
+      if (target && !meta.target) meta.target = target;
+      fs.writeFileSync(craftJsonPath, JSON.stringify(meta, null, 2));
+    }
+    return sendJson(res, 200, { ok: true });
+  }
+
+  if (req.method === "GET" && pathname === "/api/projects/load-chat") {
+    const projPath = url.searchParams.get("path");
+    if (!projPath || !fs.existsSync(projPath)) return sendJson(res, 404, { ok: false });
+    const chatJsonPath = path.join(projPath, ".iegravity-chat.json");
+    if (!fs.existsSync(chatJsonPath)) return sendJson(res, 200, { ok: false, data: null });
+    const data = parseJsonSafe(fs.readFileSync(chatJsonPath, "utf8"));
+    return sendJson(res, 200, { ok: Boolean(data), data });
   }
 
   if (req.method === "POST" && pathname === "/api/projects/delete") {
@@ -1593,10 +1687,12 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && pathname === "/api/intent") {
     const body = await readJson(req);
     const text = String(body.text || "");
+    const target = String(body.target || "");
     if (parseGitPushIntent(text) || parseInstallIntent(text) || parseToolInstallIntent(text) || parseRunToolIntent(text)) {
-      return sendJson(res, 200, { ok: true, conversational: false });
+      return sendJson(res, 200, { ok: true, intent: "build", conversational: false, url: null });
     }
-    return sendJson(res, 200, { ok: true, conversational: isConversationalIntent(text) });
+    const resIntent = classifyPromptIntent(text, target);
+    return sendJson(res, 200, { ok: true, intent: resIntent.intent, url: resIntent.url, conversational: resIntent.conversational });
   }
 
   // Native Windows Folder & File pickers (with headless/Linux fallback)
@@ -1922,10 +2018,13 @@ async function handleApi(req, res, url) {
     const { context: skillCtx, picked } = getActiveSkillsContext(question);
     if (picked.length > 0) send("note", { text: `Matched skills: ${picked.join(", ")}\n` });
     const isDirProject = project && fs.existsSync(project) && fs.statSync(project).isDirectory();
-    const projCtx = isDirProject ? `[Project folder: ${project}]\n` : "";
-    const enrichedQuestion = skillCtx + projCtx + String(question);
+    const projCtx = isDirProject ? `[Attached project folder: ${project}]\n` : "";
+    const cleanTarget = target && String(target).trim() !== "-" ? String(target).trim() : "";
+    const isUrlTarget = /^https?:\/\//i.test(cleanTarget);
+    const targetCtx = cleanTarget ? `[Attached ${isUrlTarget ? "website URL" : "context"}: ${cleanTarget}]\n` : "";
+    const enrichedQuestion = skillCtx + projCtx + targetCtx + String(question);
     const args = [...buildGlobalFlags({ mode, project: isDirProject ? null : project, allowRun }), "chat", enrichedQuestion, "--raw"];
-    if (target) args.push("--target", String(target));
+    if (cleanTarget && !isUrlTarget) args.push("--target", cleanTarget);
     else if (isDirProject) args.push("--target", String(project));
     if (backend) args.push("--backend", String(backend));
     if (beginner) args.push("--beginner");
